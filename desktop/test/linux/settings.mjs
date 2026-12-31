@@ -51,7 +51,7 @@ await test(200, async (apps) => {
   await page.getByRole('tab', { name: 'Connected offices' }).click()
   await page.screenshot({ path: '/pictures/settings.png' })
   const west = page.locator('[data-entry="West"]')
-  await west.getByText('Signed in as').waitFor()
+  await west.getByText('Signed in with the office password').waitFor()
   await press('Sign out of West')
   const last = ana.frames().at(-1)
   await last.locator('[name=password]').waitFor() // of the same office
