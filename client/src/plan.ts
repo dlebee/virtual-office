@@ -351,6 +351,14 @@ function openCell(grid: Grid, p: Offset) {
   return best
 }
 
+/** This place, or the closest one where somebody can stand and get to; nothing if there is none around. */
+export function openNear(plan: Plan, p: Offset): Offset | undefined {
+  const grid = gridOf(plan)
+  const cell = openCell(grid, p)
+  if (!grid.free[cell]) return undefined
+  return cell === cellAt(grid, p) && isFree(plan, p) ? { x: p.x, z: p.z } : middleOf(grid, cell)
+}
+
 /** The way to walk, around the furniture. */
 export function route(plan: Plan, from: Offset, to: Offset): Offset[] {
   const grid = gridOf(plan)

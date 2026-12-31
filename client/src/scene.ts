@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { type Area, areaAt, fromOffset, isFree, type Plan, type Point, route, seatAt, seatNear, spotAt, toOffset } from './plan'
+import { type Area, areaAt, fromOffset, isFree, openNear, type Plan, type Point, route, seatAt, seatNear, spotAt, toOffset } from './plan'
 import { bodyOf } from './avatars'
 import { blob, furnish, hasModel, type Placed, ribbon, slab, together } from './furniture'
 import { areaOf, type Offset } from './types'
@@ -14,6 +14,8 @@ export type Walker = {
   walked: (area: string, at: Offset, spot: string, running: boolean) => void
   /** They stopped on a meeting spot. */
   sit: (spot: string) => void
+  /** They clicked where to go. */
+  heading: () => void
 }
 /** Something to walk to. `label` is empty when it cannot be used. */
 export type Sign = { text: string; free: boolean }
@@ -129,6 +131,8 @@ export class Scene {
   private settled = true // told where the keys took us in the end
   private report = ''
   private planned = -Infinity
+  private heading = false // to where they clicked
+  private readonly mark = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.46, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xe0a93b, transparent: true, depthWrite: false }))
   /** While something covers the view: nothing is drawn, and the keys do not walk. */
   covered = false
   private readonly sun = new THREE.DirectionalLight(0xfff2d8, 2)
@@ -142,7 +146,9 @@ export class Scene {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.shadowMap.enabled = true
     this.scene.background = new THREE.Color(0xf3ecdc)
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb09a72, 2), this.building, this.furniture, this.desks, this.grounds, this.signs)
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb09a72, 2), this.building, this.furniture, this.desks, this.grounds, this.signs, this.mark)
+    this.mark.visible = false
+    this.mark.position.y = 0.09
     const { sun } = this
     sun.castShadow = true
     sun.shadow.mapSize.set(4096, 4096)
@@ -174,7 +180,9 @@ export class Scene {
     const canvas = this.renderer.domElement
     canvas.addEventListener('pointerdown', (e) => { this.press = { x: e.clientX, y: e.clientY } })
     canvas.addEventListener('pointerup', (e) => {
-      if (!this.press || e.button !== 0 || Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 5) return
+      if (!this.press || Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 5) return
+      if (e.button === 2 || (e.button === 0 && e.ctrlKey)) return this.headFor(e, e.shiftKey) // on a Mac, Control makes it a right click
+      if (e.button !== 0) return
       const place = this.placeAt(e)
       if (place) this.picked(place)
     })
@@ -204,10 +212,38 @@ export class Scene {
     this.renderer.domElement.remove()
   }
 
-  private placeAt(e: PointerEvent): string | undefined {
+  private rayAt(e: PointerEvent) {
     const box = this.renderer.domElement.getBoundingClientRect()
     const ray = new THREE.Raycaster()
     ray.setFromCamera(new THREE.Vector2(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2), this.camera)
+    return ray
+  }
+
+  /** We walk to where they clicked on the ground, around what is in the way. */
+  private headFor(e: PointerEvent, running: boolean) {
+    const robot = this.robots.get(this.walker?.id ?? '')
+    const at = this.rayAt(e).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0)), new THREE.Vector3())
+    const [ground] = this.plan.areas
+    if (!robot || this.covered || !at || Math.abs(at.x - ground.x) > ground.w / 2 || Math.abs(at.z - ground.z) > ground.d / 2) return
+    const goal = openNear(this.plan, at)
+    if (!goal) return
+    robot.path = route(this.plan, robot.root.position, goal).map(({ x, z }) => new THREE.Vector3(x, 0, z))
+    robot.running = running || lengthOf(robot.path, robot.root.position) > FAR
+    robot.pose = 'Idle'
+    robot.exact = false
+    robot.nearest = Infinity
+    robot.stuck = 0
+    this.followee = this.following = ''
+    this.goal = this.focused = undefined
+    this.heading = true
+    this.settled = false
+    this.drove = performance.now()
+    this.mark.position.set(goal.x, this.mark.position.y, goal.z)
+    this.walker!.heading()
+  }
+
+  private placeAt(e: PointerEvent): string | undefined {
+    const ray = this.rayAt(e)
     // People first: who sits at a desk is inside of what can be clicked of it.
     const [first] = [[...this.robots.values()].map((r) => r.root), this.targets].flatMap((these) => ray.intersectObjects(these).slice(0, 1))
     let hit: THREE.Object3D | null = first?.object ?? null
@@ -390,7 +426,7 @@ export class Scene {
         robot.place = figure.place // they are where the keys took them
         robot.pose = 'Idle'
         if (figure.walked) this.rest(robot, target)
-        if (figure.walked && robot.path.length && !this.followee && robot.path[robot.path.length - 1].distanceTo(target) > 0.1) { // we were on our way to a seat that we already left
+        if (figure.walked && robot.path.length && !this.followee && !this.heading && robot.path[robot.path.length - 1].distanceTo(target) > 0.1) { // we were on our way to a seat that we already left
           robot.path = []
           this.settled = false
         }
@@ -532,6 +568,9 @@ export class Scene {
     for (const code of this.held) { ahead += KEYS[code][0]; right += KEYS[code][1] }
     const here = robot.root.position
     if (ahead || right) this.followee = ''
+    if (ahead || right || this.followee || !robot.path.length) this.heading = false
+    if (this.heading) this.drove = now
+    this.mark.visible = this.heading
     const leader = this.robots.get(this.followee)
     if (leader && now - this.planned > 250) {
       this.planned = now
@@ -572,7 +611,7 @@ export class Scene {
       this.camera.position.add(shift)
     }
     const settled = now - this.drove > SETTLE
-    if (this.settled || (robot.path.length && !leader) || (!settled && now - this.reported < REPORT)) return
+    if (this.settled || (robot.path.length && !leader && !this.heading) || (!settled && now - this.reported < REPORT)) return
     this.settled = settled
     const seated = settled && !leader && this.figures.some((f) => f.id === walker.id && !f.walked)
     if (seated) { // we got a seat while the keys had us
@@ -616,6 +655,7 @@ export class Scene {
       walker.walked(area, toOffset(this.plan, area, robot.root.position), robot.place === spot ? spot : '', false)
     }
     this.settled = true
+    this.heading = false
     this.drove = -Infinity
     this.report = this.followee = ''
   }

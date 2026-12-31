@@ -149,14 +149,14 @@ export const steady = (page) => until(page, 'the view stands still', () => {
 })
 
 /** Clicks in the 3D view, on a point of the building. */
-export async function clickAt(page, x, y, z) {
+export async function clickAt(page, x, y, z, button = 'left') {
   const point = await page.evaluate(([x, y, z]) => {
     const { camera, renderer } = window.office.scene
     const box = renderer.domElement.getBoundingClientRect()
     const at = camera.position.clone().set(x, y, z).project(camera)
     return { x: box.left + ((at.x + 1) / 2) * box.width, y: box.top + ((1 - at.y) / 2) * box.height }
   }, [x, y, z])
-  await page.mouse.click(point.x, point.y)
+  await page.mouse.click(point.x, point.y, { button })
 }
 export async function clickPerson(page, name) {
   const { x, z } = await page.evaluate((name) => {

@@ -46,7 +46,7 @@ between them. On a Mac, closing the window ends your call, and messages still ar
 **Looking.** Drag to move the map and scroll to get closer. Z and X turn it, V looks from above or from low; or drag with Shift.
 The buttons at the right do the same.
 
-**Walking.** WASD or the arrow keys, with Shift to run and Space to jump. Stop on a meeting spot to join it and sit down.
+**Walking.** WASD or the arrow keys, with Shift to run and Space to jump. Or right-click where to go. Stop on a meeting spot to join it and sit down.
 
 ## Settings
 

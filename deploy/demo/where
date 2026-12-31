@@ -1,0 +1,4 @@
+CONTEXT=dev/personal
+IP=147.135.15.26
+# An A record to that address, proxied by Cloudflare. Calls go straight to the address, not over the name.
+NAME=demo-office.mslink.net

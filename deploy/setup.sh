@@ -1,8 +1,8 @@
 #!/bin/sh
 # Runs in the VM, as root, as often as you like: installs what the office needs. deploy.sh brings the office itself.
 set -eu
-IP=147.135.15.26
-NAME=demo-office.mslink.net # an A record to that address, proxied by Cloudflare. Calls go straight to the address, not over the name
+IP=$1
+NAME=$2
 CADDY=2.11.9
 LIVEKIT=1.14.1
 
@@ -28,6 +28,7 @@ OFFICE_STORE=file
 OFFICE_STORE_FILE=/srv/office/office-state.json
 OFFICE_ADDR=127.0.0.1:8090
 OFFICE_MEDIA_IP=$IP
+OFFICE_TOKEN_KEY=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n")
 EOF
 
 cat > /etc/caddy/Caddyfile <<EOF

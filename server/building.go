@@ -367,7 +367,7 @@ func (b *Building) addSpot(person *Person, area, name string, size, keepMinutes 
 		return err
 	}
 	if !validSize(size) {
-		return errors.New("a meeting spot fits 2 to 8 people")
+		return errors.New("a meeting spot fits 2 to 12 people")
 	}
 	if keepMinutes < 1 || keepMinutes > 7*24*60 {
 		return errors.New("a meeting stays between a minute and a week")

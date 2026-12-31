@@ -1,7 +1,7 @@
 # The whole office. Restart to apply changes. Everything else lives in memory.
 company: Our office
 
-# Meeting spots in the open, for everyone. The number is how many people fit, 2 to 8.
+# Meeting spots in the open, for everyone. The number is how many people fit, 2 to 12.
 hallway_spots: [2, 2, 2, 2]
 
 # Large places to meet, for everyone.

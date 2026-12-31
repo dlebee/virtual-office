@@ -1,6 +1,6 @@
 // Walking with the keys, and choosing a microphone.
 import assert from 'node:assert/strict'
-import { arrived, at, enter, finish, goTo, launch, open, person, showMap, signIn, silent, startOffice, until } from './setup.mjs'
+import { arrived, at, clickAt, enter, finish, goTo, launch, open, person, showMap, signIn, silent, startOffice, steady, until } from './setup.mjs'
 
 await finish(async () => {
   const site = await startOffice(8110)
@@ -68,6 +68,24 @@ await finish(async () => {
   assert.equal(inside.area, 'engineering', `did not get back into the office: ${JSON.stringify(inside)}`)
   await until(ben, 'Ben sees me inside', () => window.office.state.value.people.find((p) => p.name === 'Me').area === 'engineering')
   await silent(me, 'Me in an office')
+
+  // A right click walks there, around the desks, and the others see it. A left click on the floor does not.
+  await steady(me)
+  const goal = { x: office.x, z: office.z - office.d / 2 - 4 }
+  await clickAt(me, goal.x, 0, goal.z, 'right')
+  assert.ok(await me.evaluate(() => window.office.scene.heading), 'does not go where it was clicked')
+  await until(me, 'I get to where I clicked', () => !window.office.scene.heading && window.office.scene.settled)
+  const got = await where(me, 'Me')
+  assert.ok(Math.hypot(got.x - goal.x, got.z - goal.z) < 1, `not where I clicked: ${JSON.stringify({ got, goal })}`)
+  await until(ben, 'Ben sees me there', ([x, z]) => {
+    const p = window.office.state.value.people.find((o) => o.name === 'Me')
+    const at = window.office.scene.robots.get(p.id).root.position
+    return Math.hypot(at.x - x, at.z - z) < 0.5
+  }, [got.x, got.z])
+  await steady(me)
+  await clickAt(me, desk.x, 0, desk.z - 3, 'right') // and the keys take over at once
+  await me.keyboard.press('KeyA')
+  await until(me, 'the keys take over', () => !window.office.scene.heading && window.office.scene.settled)
 
   // Crossing a meeting spot joins nobody; stopping on one does.
   const [first, second, third, fourth] = plan.spots.filter((s) => s.id.startsWith('hall/'))

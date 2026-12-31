@@ -30,4 +30,4 @@ node_modules/
 *.log
 .DS_Store
 deploy/google.env
-deploy/office.yaml
+deploy/*/office.yaml

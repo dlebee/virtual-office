@@ -106,7 +106,7 @@ func (c *Config) check() error {
 	spots := func(where string, sizes []int) {
 		for _, size := range sizes {
 			if !validSize(size) {
-				bad("%s: a meeting spot fits 2 to 8 people, not %d", where, size)
+				bad("%s: a meeting spot fits 2 to 12 people, not %d", where, size)
 			}
 		}
 	}
@@ -159,4 +159,4 @@ func (c *Config) check() error {
 	return errors.Join(problems...)
 }
 
-func validSize(size int) bool { return size >= 2 && size <= 8 }
+func validSize(size int) bool { return size >= 2 && size <= 12 }

@@ -37,7 +37,7 @@ function AddMeeting({ config, areas, here, close }: { config: Config; areas: str
         </label>
         <label>For how many
           <select aria-label="For how many" value={size} onChange={(e) => setSize(Number(e.currentTarget.value))}>
-            {[2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{sizeName(n)}</option>)}
+            {[2, 3, 4, 5, 6, 7, 8, 10, 12].map((n) => <option key={n} value={n}>{sizeName(n)}</option>)}
           </select>
         </label>
         <label>When empty, keep it for
@@ -156,6 +156,7 @@ export function OfficeView({ session }: { session: Session }) {
       hasRoom: (id) => !state.value?.ghost && (state.value?.people.filter((p) => p.spot === id && p.id !== me.value).length ?? 0) < (plan.spots.find((s) => s.id === id)?.size ?? 0),
       walked,
       sit: go,
+      heading: () => setFollowing(''),
     })
     watchWalks((id, area, at, running) => { const { x, z } = fromOffset(plan, area, at); scene.walkTo(id, x, z, running) })
     Object.assign((window as unknown as { office: object }).office, { plan, scene })

@@ -1,0 +1,33 @@
+# The Gluwa office on Kevaso: one VM with a public address, on the worker w1. Nothing else uses these ports there.
+apiVersion: kevaso/v1
+kind: Namespace
+metadata: { name: office }
+---
+# Only what is needed to install packages and get certificates. Answers to visitors are always allowed.
+apiVersion: kevaso/v1
+kind: EgressPolicy
+metadata: { name: office, namespace: office }
+spec:
+  siloSelector: { app: office }
+  egress:
+    - { to: 0.0.0.0/0, ports: ["80", "443"] }
+---
+apiVersion: kevaso/v1
+kind: Silo
+metadata: { name: office, namespace: office, labels: { app: office } }
+spec:
+  runtime: cloud-hypervisor
+  placement: { hostSelector: { kevaso.com/hostname: w1 } }
+  vm: { image: ubuntu-24.04 }
+  resources: { requests: { cpu: 2, memory: 4Gi } }
+  disk: { class: local, size: 20Gi }
+  ports:
+    - { name: http, port: 80 }
+    - { name: https, port: 443 }
+    - { name: media-tcp, port: 7891 }
+    - { name: media-udp, port: 7892, protocol: UDP }
+  services:
+    - name: public
+      type: HostPort
+      hostPort: { worker: external }
+      ports: [{ port: http }, { port: https }, { port: media-tcp }, { port: media-udp }]
