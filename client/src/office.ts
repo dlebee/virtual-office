@@ -8,7 +8,7 @@ import { encrypt, saveInside } from './keys'
 import { reacted } from './reactions'
 import { Link, type Who } from './link'
 import { watchPresence } from './presence'
-import { allowMeet, type Session } from './server'
+import { allowMeet, endMeet, type Session } from './server'
 import type { CallInfo, Offset, Person, State } from './types'
 
 // What is going on in the office we are in, and what we can do there.
@@ -28,17 +28,33 @@ export const answered = (ask: Ask) => { asks.value = asks.value.filter((a) => a 
 const asked = (ask: Ask) => { asks.value = [...asks.value.filter((a) => JSON.stringify(a) !== JSON.stringify(ask)), ask].slice(-3) }
 export const offer = signal<CallInfo>()
 export const switchProvider = (place: string, provider: 'livekit' | 'meet') => send({ type: 'provider', place, provider })
-/** Moves the call of everybody at the spot to Google Meet, and asks for the permission first if we have not given it. */
+/** Moves the call of everybody at the spot to Google Meet. It opens for us once it is there, as we asked for it. */
 export async function useMeet(place: string) {
+  if (!await connectMeet()) return
+  switchProvider(place, 'meet')
+  opening = place
+}
+let opening = ''
+
+/** Connects our Google account, for meetings that we start. Asks in the browser the first time. */
+export async function connectMeet() {
   try {
     if (!state.value?.canMeet && session.value?.you.email) {
-      notice.value = 'Allow Google Meet in your browser, then come back. Google gets the email addresses of those who join.'
-      await allowMeet(session.value)
+      await allowMeet(session.value, () => { notice.value = 'Allow Google Meet in your browser, then come back. Google gets the email addresses of those who join.' })
       notice.value = ''
     }
-    switchProvider(place, 'meet')
+    return true
   } catch (error) {
     notice.value = `No Google Meet: ${error instanceof Error ? error.message : error}`
+    return false
+  }
+}
+export async function disconnectMeet() {
+  try {
+    await endMeet(session.value!)
+    notice.value = 'Google Meet is disconnected.'
+  } catch (error) {
+    notice.value = `Still connected: ${error instanceof Error ? error.message : error}`
   }
 }
 export const joinLiveKit = (place: string) => send({ type: 'join-livekit', place })
@@ -126,6 +142,11 @@ export function enter(into: Session, who: Who) {
     call: (info) => {
       offer.value = info
       void call.go(info)
+      if (info.place !== opening || info.provider !== 'meet') opening = ''
+      else if (info.meet) {
+        opening = ''
+        void openMeet(info.meet)
+      }
     },
     walk: (id, area, at, running) => {
       // Not a new state: this comes ten times a second, and only a robot moves.

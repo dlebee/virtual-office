@@ -1,4 +1,4 @@
-import { Armchair, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
+import { Armchair, ArrowLeftRight, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { looksOf } from './avatars'
 import { directChannel, show, shown, unread, unreadCount } from './chat'
@@ -10,8 +10,9 @@ import { profile, saveProfile } from './door'
 import { Extensions } from './extensions/panel'
 import { Face, LookPicker } from './face'
 import { GuestList } from './guests'
+import { savedMeet } from './keys'
 import { Card, MeetingGrid } from './meeting'
-import { offer, joinLiveKit, switchProvider, openMeet, useMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, me, microphone, notice, myself, openShared, removeSpot, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
+import { offer, joinLiveKit, switchProvider, openMeet, useMeet, connectMeet, disconnectMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, me, microphone, notice, myself, openShared, removeSpot, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
 import { areaName, fromOffset, layOut, type Plan, sizeName, spotName, standing } from './plan'
 import { JUMP, keys, watchReactions } from './reactions'
 import { Scene, type Sign } from './scene'
@@ -121,6 +122,18 @@ function People({ config, plan, looks, change, choose }: { config: Config; plan:
   )
 }
 
+/** Whose Google account makes the meetings. Joining one needs nothing. */
+function MeetSettings({ session, close }: { session: Session; close: () => void }) {
+  const connected = state.value?.canMeet || savedMeet(session.server, session.you.email ?? '')
+  return (
+    <Popup label="Google Meet" close={close}>
+      <p>{connected ? <>Connected as <b>{session.you.email}</b>. Meetings that you start are yours, in your Google account.</>
+        : 'Connect your Google account once, and you can move a call to Google Meet with one click. Joining needs no connection.'}</p>
+      <button class={connected ? '' : 'gold'} onClick={() => { close(); void (connected ? disconnectMeet() : connectMeet()) }}>{connected ? 'Disconnect' : 'Connect Google Meet'}</button>
+    </Popup>
+  )
+}
+
 export function OfficeView({ session }: { session: Session }) {
   const { config } = session
   const host = useRef<HTMLDivElement>(null)
@@ -129,7 +142,7 @@ export function OfficeView({ session }: { session: Session }) {
   const [chosen, setChosen] = useState('') // whom to do something with
   const [following, setFollowing] = useState('')
   const [reacting, setReacting] = useState(false)
-  const [popup, setPopup] = useState<Kind | 'places' | 'meeting' | 'avatar' | 'guests'>()
+  const [popup, setPopup] = useState<Kind | 'places' | 'meet' | 'meeting' | 'avatar' | 'guests'>()
   const now = state.value
   const layout = JSON.stringify([now?.shared ?? [], (now?.extra ?? []).map((s) => ({ ...s, until: 0 }))]) // only when it looks different
   const plan = useMemo(() => layOut(config, ...(JSON.parse(layout) as [string[], ExtraSpot[]])), [config, layout])
@@ -144,6 +157,7 @@ export function OfficeView({ session }: { session: Session }) {
   const usingMeet = current?.provider === 'meet'
   const meetCode = current?.meet
   const waiting = current && !current.room
+  const canSwitch = (config.callProviders?.length ?? 0) > 1 && (session.you.email || usingMeet)
   const inGrid = meeting !== '' && !onMap
 
   useEffect(() => {
@@ -330,6 +344,7 @@ export function OfficeView({ session }: { session: Session }) {
         {other && <Wheel label={other.name} actions={actions} close={() => setChosen('')} />}
         <footer>
           {(popup === 'audioinput' || popup === 'audiooutput' || popup === 'videoinput') && <DeviceMenu kind={popup} close={close} />}
+          {popup === 'meet' && <MeetSettings session={session} close={close} />}
           {popup === 'places' && mine && <Places config={config} plan={plan} mine={mine} add={open('meeting')} close={close} />}
           {popup === 'meeting' && mine && <AddMeeting config={config} here={mine.area} close={close} areas={plan.areas.map((a) => a.id)} />}
           {popup === 'guests' && <GuestList session={session} close={close} />}
@@ -340,25 +355,20 @@ export function OfficeView({ session }: { session: Session }) {
             </strong>}
             {waiting ? <>{ghostNow ? '👻 Ghost meeting' : spotAt(meeting)}. {meetCode
               ? `${meetCode} · Leave the call in Meet.`
-              : usingMeet ? current.starting ? 'Starting Google Meet…' : session.you.email && !now?.canMeet ? 'Allow Google Meet to start a call here.' : 'Waiting for someone who has allowed Google Meet.'
+              : usingMeet ? current.starting ? 'Starting Google Meet…' : session.you.email && !now?.canMeet ? 'Connect Google Meet to start a call here.' : 'Waiting for someone who has connected Google Meet.'
               : 'Leave any open Meet call before joining LiveKit.'}</>
               : ghostNow ? `👻 Ghost meeting. Only the people in it know. ${tracks.every((t) => t.isEncrypted) ? '🔒' : '⚠️ Something here is not encrypted.'}` : mine.spot ? `${spotAt(mine.spot)}. ${tracks.every((t) => t.isEncrypted) ? '🔒 Only people at this spot see and hear you.' : '⚠️ Something here is not encrypted.'}`
               : `${areaName(config, mine.area)}. Your camera and microphone are off until you join a meeting spot.`}
           </p>}
           {mine && <nav>
-            {current && (config.callProviders?.length ?? 0) > 1 && (session.you.email || usingMeet) &&
-              <select aria-label="Call provider for everyone here" title="Switch the call for everyone at this spot" value={usingMeet ? 'meet' : 'livekit'}
-                onChange={(e) => {
-                  const meet = e.currentTarget.value === 'meet'
-                  e.currentTarget.value = usingMeet ? 'meet' : 'livekit' // until it is
-                  if (meet) void useMeet(meeting)
-                  else switchProvider(meeting, 'livekit')
-                }}>
-                <option value="meet">Google Meet</option>
-                <option value="livekit">LiveKit</option>
-              </select>}
+            {current && canSwitch && <span class="pair">
+              <button class="switch" title="For everyone at this spot" onClick={() => (usingMeet ? switchProvider(meeting, 'livekit') : void useMeet(meeting))}>
+                <ArrowLeftRight size={17} /> Switch to {usingMeet ? 'LiveKit' : 'Google Meet'}
+              </button>
+              {session.you.email && <IconButton small label="Google Meet settings" icon={ChevronUp} onClick={open('meet')} />}
+            </span>}
             {meetCode ? <button class="gold" onClick={() => void openMeet(meetCode)}>Join Google Meet ↗</button>
-              : usingMeet ? session.you.email && !now?.canMeet && <button class="gold" onClick={() => void useMeet(meeting)}>Allow Google Meet</button>
+              : usingMeet ? session.you.email && !now?.canMeet && <button class="gold" onClick={() => void useMeet(meeting)}>Connect Google Meet</button>
               : waiting ? <button class="gold" onClick={() => joinLiveKit(meeting)}>Join LiveKit</button>
               : meeting ? <>
               <span class="pair">

@@ -98,6 +98,7 @@ section { display: grid; gap: 5px; }
 .choices [aria-checked=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .pair { display: flex; align-items: flex-end; }
 .pair .small { margin-left: -12px; margin-bottom: -4px; }
+.pair .switch { display: flex; align-items: center; gap: 7px; height: 44px; padding-right: 20px; }
 
 .view { position: absolute; right: 14px; top: 50%; translate: 0 -50%; display: grid; gap: 8px; z-index: 100; }
 footer { position: absolute; left: 0; right: 0; bottom: 14px; display: grid; justify-items: center; gap: 8px; pointer-events: none; z-index: 200; }

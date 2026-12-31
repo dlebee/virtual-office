@@ -71,6 +71,16 @@ export function savedLogin(): Login | undefined {
 export const saveLogin = (login: Login) => localStorage.setItem(LOGIN, JSON.stringify(login))
 export const forgetLogin = () => localStorage.removeItem(LOGIN)
 
+// Our permission for Google Meet. Only the office that sealed it can use it, and only for this account.
+const MEET = keyFor('office.meet')
+type MeetGrant = { server: string; email: string; grant: string }
+export function savedMeet(server: string, email: string) {
+  const kept = JSON.parse(localStorage.getItem(MEET) ?? 'null') as MeetGrant | null
+  return kept?.server === server && kept.email === email ? kept.grant : undefined
+}
+export const saveMeet = (kept: MeetGrant) => localStorage.setItem(MEET, JSON.stringify(kept))
+export const forgetMeet = () => localStorage.removeItem(MEET)
+
 /** Whether we were in the office when the app stopped; the desktop app then walks in again by itself. */
 export const wasInside = () => localStorage.getItem(INSIDE) !== null
 export const saveInside = (inside: boolean) => (inside ? localStorage.setItem(INSIDE, 'yes') : localStorage.removeItem(INSIDE))

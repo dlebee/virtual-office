@@ -77,8 +77,8 @@ Set `call_providers` in `server/office.yaml` and restart the server. Update the 
 - `[livekit]` is the default and keeps automatic calls at meeting spots.
 - `[meet]` runs without a LiveKit server or media ports. For local setup, run `cd client && npm install` to skip the LiveKit installation in `make setup`.
 - `[livekit, meet]` has both next to each other: a spot starts on LiveKit, and anybody there with a Google account can
-  move it to Meet, also a ghost meeting.
-- `[meet, livekit]` starts on Meet if somebody at the spot has allowed it, and on LiveKit if not.
+  click **Switch to Google Meet**, also in a ghost meeting. The meeting then opens for them, and others click to join.
+- `[meet, livekit]` starts on Meet if somebody at the spot has connected it, and on LiveKit if not.
 
 Who arrives at a spot is in its LiveKit call. When others switch a spot, each person clicks to join.
 
@@ -90,8 +90,12 @@ allowed it creates one meeting for everyone. A guest arriving first waits for an
 to open the call in the system browser. Leave the call separately in Meet. Emptying the spot or switching
 providers clears the office link but does not end the Google call or revoke membership.
 
-**Automatic invitations.** The server holds the permission in memory (up to 30 days). After it restarts, the app asks
-again when somebody chooses Google Meet. The server uses the organizer's grant
+**The permission is the person's.** They connect Google once, and end it with the small arrow next to the switch. It stays
+on their computer, sealed, so that only this office can use it and only for them. The app cannot use it alone: Google wants
+the client secret each time, and that is on the server. The server has the permission in memory while it runs, never on
+its disk. While the consent screen is in Testing, Google ends permissions after 7 days, and the app asks again.
+
+**Automatic invitations.** The server uses the organizer's grant
 to [add members](https://developers.google.com/workspace/meet/api/guides/meeting-space-members) by verified
 Google email as they enter. This shares their addresses with Google for the host's meeting, including people
 already at the spot. It sends no Calendar or email invitations. Tell your team before enabling this feature.

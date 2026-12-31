@@ -35,13 +35,15 @@ const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).to
 const codes = new Map()
 const asked = [] // what the app wanted to be allowed, each time
 let allowsMeet = false
+let kept = 'keep' // the permission that lasts, until it is revoked
 const fake = createServer(async (req, res) => {
   const url = new URL(req.url, FAKE)
   const json = (x, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(x)) }
-  if (url.pathname === '/.well-known/openid-configuration') return json({ issuer: FAKE, authorization_endpoint: `${FAKE}/auth`, token_endpoint: `${FAKE}/token`, jwks_uri: `${FAKE}/keys`, id_token_signing_alg_values_supported: ['RS256'] })
+  if (url.pathname === '/.well-known/openid-configuration') return json({ issuer: FAKE, authorization_endpoint: `${FAKE}/auth`, token_endpoint: `${FAKE}/token`, revocation_endpoint: `${FAKE}/revoke`, jwks_uri: `${FAKE}/keys`, id_token_signing_alg_values_supported: ['RS256'] })
   if (url.pathname === '/keys') return json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: '1', alg: 'RS256', use: 'sig' }] })
   if (url.pathname === '/meet/spaces') return json({ name: 'spaces/one', meetingCode: 'abc-defg-hij' })
   if (url.pathname.startsWith('/meet/')) return json({})
+  if (url.pathname === '/revoke') { kept = 'new'; return json({}) }
   if (url.pathname === '/auth') {
     asked.push(url.searchParams.get('scope'))
     res.writeHead(200, { 'content-type': 'text/html' })
@@ -55,12 +57,13 @@ const fake = createServer(async (req, res) => {
     let body = ''
     for await (const part of req) body += part
     const form = new URLSearchParams(body)
+    if (form.get('grant_type') === 'refresh_token') return form.get('refresh_token') === kept && form.get('client_secret') === 'hush' ? json({ access_token: 'y', token_type: 'Bearer', expires_in: 3600 }) : json({ error: 'invalid_grant' }, 400)
     const { who, q } = codes.get(form.get('code')) ?? {}
     codes.delete(form.get('code'))
     if (!who || form.get('client_secret') !== 'hush' || q.get('client_id') !== 'client' || createHash('sha256').update(form.get('code_verifier')).digest('base64url') !== q.get('code_challenge')) return json({ error: 'invalid_grant' }, 400)
     const now = Math.floor(Date.now() / 1000)
     const text = `${b64({ alg: 'RS256', kid: '1' })}.${b64({ iss: FAKE, aud: 'client', azp: 'client', nonce: q.get('nonce'), iat: now, exp: now + 3600, email_verified: true, ...ACCOUNTS[who] })}`
-    return json({ access_token: 'x', scope: allowsMeet ? q.get('scope') : 'openid email profile', token_type: 'Bearer', id_token: `${text}.${createSign('RSA-SHA256').update(text).sign(privateKey).toString('base64url')}` })
+    return json({ access_token: 'x', ...(q.get('access_type') === 'offline' && { refresh_token: kept }), scope: allowsMeet ? q.get('scope') : 'openid email profile', token_type: 'Bearer', id_token: `${text}.${createSign('RSA-SHA256').update(text).sign(privateKey).toString('base64url')}` })
   }
   res.writeHead(404); res.end()
 })
@@ -80,7 +83,7 @@ async function open(browser, url, link = '') {
     }
   })
   await page.addInitScript((link) => {
-    window.desktop = { report() {}, notify() {}, startCall: async () => [], callEnded() {}, onHere(a) { a({ shown: true, looking: true }) }, onOpen() {}, onEndCall() {},
+    window.desktop = { report() {}, notify() {}, startCall: async () => [], callEnded() {}, openMeet: async (code) => { window.opened = [...window.opened ?? [], code] }, onHere(a) { a({ shown: true, looking: true }) }, onOpen() {}, onEndCall() {},
       signInWithGoogle: async (ask) => { const { answer, error } = await window.goSignIn(ask); if (error) throw new Error(error); return answer },
       onJoin(a) { if (link && !localStorage.getItem('gave')) { localStorage.setItem('gave', '1'); a(link) } } }
   }, link)
@@ -192,11 +195,11 @@ await finish(async () => {
   // Google Meet is an extra: signing in never asked for it, and a no leaves the call as it is
   assert.ok(asked.length > 3 && asked.every((scope) => scope === 'openid email profile'), asked.join('\n'))
   const meet = async () => {
-    const [tab] = await Promise.all([boss.context().waitForEvent('page'), boss.getByLabel('Call provider for everyone here').selectOption('meet')])
+    const [tab] = await Promise.all([boss.context().waitForEvent('page'), boss.getByRole('button', { name: 'Switch to Google Meet' }).click()])
     await tab.getByRole('link', { name: 'Boss' }).click(); await tab.getByText('You can go back to the app.').waitFor(); await tab.close()
     assert.match(asked.at(-1), /meetings\.space\.created/)
   }
-  assert.equal(await guest.getByLabel('Call provider for everyone here').count(), 0)
+  assert.equal(await guest.getByRole('button', { name: /^Switch to/ }).count(), 0)
   boss.leaving = true
   await meet(); await boss.getByText('No Google Meet: Google Meet was not allowed').waitFor()
   boss.leaving = false
@@ -204,8 +207,12 @@ await finish(async () => {
   allowsMeet = true
   await meet()
   for (const page of [boss, guest]) { await page.getByText('Join Google Meet').waitFor(); await silent(page, 'whoever is in Meet') }
+  await until(boss, 'it opens for who switched', () => window.opened?.length === 1)
+  assert.equal(await guest.evaluate(() => window.opened), undefined, 'it opened for somebody who did not ask')
+  await boss.getByRole('button', { name: 'Google Meet settings' }).click(); await boss.getByText('Connected as boss@gluwa.com').waitFor()
   await shot(boss, '17-meet')
-  await boss.getByLabel('Call provider for everyone here').selectOption('livekit')
+  await boss.getByRole('button', { name: 'Google Meet settings' }).click()
+  await boss.getByRole('button', { name: 'Switch to LiveKit' }).click()
   await guest.getByText('Join LiveKit').waitFor(); await silent(guest, 'Sam')
   for (const page of [boss, guest]) await page.getByText('Join LiveKit').click()
   await live(boss, 'Sam Miller (guest)'); await live(guest, 'Boss')
@@ -229,5 +236,16 @@ await finish(async () => {
   for (const p of [boss, mac, studio]) p.leaving = true
   await stopOffice(); await startOffice(PORT)
   await until(boss, 'back after a restart', () => window.office.state.value?.people.length === 3, null, 30000)
+  // Google Meet is still connected, as their own computer remembers it: no browser this time. Then they end it.
+  const before = asked.length
+  await until(boss, 'the new server knows nothing about Meet', () => window.officeLink.readyState === 1 && !window.office.state.value.canMeet)
+  await goTo(boss, 'hall/spot-1')
+  await boss.getByRole('button', { name: 'Switch to Google Meet' }).click()
+  await until(boss, 'Meet opens again', () => window.opened?.length === 2)
+  assert.equal(asked.length, before, 'it asked again')
+  await boss.getByRole('button', { name: 'Google Meet settings' }).click(); await boss.getByRole('button', { name: 'Disconnect' }).click()
+  await boss.getByText('Google Meet is disconnected.').waitFor()
+  assert.equal(await boss.evaluate(() => localStorage.getItem('office.meet')), null)
+  assert.equal(kept, 'new', 'Google was not told')
   second.leaving = guest.leaving = true
 }).finally(() => { fake.close(); fake.closeAllConnections() })

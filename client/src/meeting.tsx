@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'preact/hooks'
 import type { looksOf } from './avatars'
 import { directChannel, show } from './chat'
 import { Face } from './face'
-import { call, callChanges, me, myself } from './office'
+import { offer, call, callChanges, me, myself } from './office'
 import { showing } from './reactions'
 import type { Scene } from './scene'
 import type { Person } from './types'
@@ -39,7 +39,7 @@ export function MeetingGrid({ people, looks, small }: { small?: boolean; people:
             {showing.value[person.id] && <span class="reaction">{showing.value[person.id].emoji}</span>}
             <figcaption>
               {participant && !participant.isMicrophoneEnabled && <MicOff size={14} aria-label="Muted" />}
-              {mine || person.user === myself.value ? `${person.name} (you)` : <button class="plain" title={`Chat with ${person.name}`} onClick={() => show(directChannel(myself.value, person.user))}>{person.name}</button>}{!participant && ' · joining…'}
+              {mine || person.user === myself.value ? `${person.name} (you)` : <button class="plain" title={`Chat with ${person.name}`} onClick={() => show(directChannel(myself.value, person.user))}>{person.name}</button>}{!participant && offer.value?.provider !== 'meet' && ' · joining…'}
             </figcaption>
           </figure>
         )

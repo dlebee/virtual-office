@@ -3,10 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -32,35 +37,69 @@ var meetCode = regexp.MustCompile(`^[a-z]{3}-[a-z]{4}-[a-z]{3}$`)
 var spaceName = regexp.MustCompile(`^spaces/[a-zA-Z0-9_-]+$`)
 
 // serveMeet takes the permission of somebody who is signed in already. It has to be the same Google account.
+//
+// Google wants our secret whenever the permission is used, so the app cannot do that alone. But it is theirs: it stays on
+// their computer, sealed, so only this office can use it and only for them. We have it in memory while we run. The app
+// brings it back after a restart, and "forget" ends it, at Google too.
 func (s *Server) serveMeet(google *googleAuth) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !slices.Contains(s.config.Providers, "meet") {
 			http.Error(w, "this office has no Google Meet", http.StatusNotFound)
 			return
 		}
-		var login Login
-		if !read(w, r, &login) || !fits(w, login.app) {
+		var ask struct {
+			Login
+			Grant  string `json:"grant"`
+			Forget bool   `json:"forget"`
+		}
+		if !read(w, r, &ask) || !fits(w, ask.app) {
 			return
 		}
 		s.mu.Lock()
-		who, _, err := s.admit(login.Token)
+		who, _, err := s.admit(ask.Token)
 		s.mu.Unlock()
 		if err != nil || who.Email == "" {
 			http.Error(w, "sign in to the office with Google first", http.StatusUnauthorized)
 			return
 		}
+		if ask.Forget {
+			s.mu.Lock()
+			delete(s.meetSessions, who.Email)
+			s.update()
+			s.mu.Unlock()
+			if permission, err := google.unseal(ask.Grant, who.Email); err == nil {
+				google.revoke(r.Context(), permission)
+			}
+			respond(w, struct{}{})
+			return
+		}
 		var source oauth2.TokenSource
-		account, err := google.identify(r.Context(), login, &source)
-		switch {
-		case err != nil:
-			http.Error(w, err.Error(), http.StatusForbidden)
-			return
-		case account.Email != who.Email:
-			http.Error(w, "choose the Google account that you use in this office", http.StatusForbidden)
-			return
-		case source == nil:
-			http.Error(w, "Google Meet was not allowed; the calls of the office still work", http.StatusForbidden)
-			return
+		if ask.Grant != "" {
+			source, err = google.restore(ask.Grant, who.Email)
+			if errors.Is(err, errGrantOver) {
+				http.Error(w, err.Error(), http.StatusForbidden)
+				return
+			} else if err != nil {
+				slog.Warn("cannot use a permission for Google Meet", "error", err)
+				http.Error(w, "Google does not answer", http.StatusBadGateway)
+				return
+			}
+		} else {
+			account, err := google.identify(r.Context(), ask.Login, &source)
+			switch {
+			case err != nil:
+				http.Error(w, err.Error(), http.StatusForbidden)
+				return
+			case account.Email != who.Email:
+				http.Error(w, "choose the Google account that you use in this office", http.StatusForbidden)
+				return
+			case source == nil:
+				http.Error(w, "Google Meet was not allowed; the calls of the office still work", http.StatusForbidden)
+				return
+			}
+			if token, err := source.Token(); err == nil && token.RefreshToken != "" {
+				ask.Grant = google.sealed(token.RefreshToken, who.Email)
+			}
 		}
 		s.mu.Lock()
 		if s.meetSessions == nil {
@@ -72,8 +111,79 @@ func (s *Server) serveMeet(google *googleAuth) http.HandlerFunc {
 		}
 		s.update()
 		s.mu.Unlock()
-		respond(w, struct{}{})
+		respond(w, map[string]string{"grant": ask.Grant})
 	}
+}
+
+var errGrantOver = errors.New("connect Google Meet again")
+
+func (g *googleAuth) sealed(permission, email string) string {
+	return base64.RawURLEncoding.EncodeToString(g.seal.Seal(nil, nil, []byte(permission), []byte(email)))
+}
+
+func (g *googleAuth) unseal(grant, email string) (string, error) {
+	data, err := base64.RawURLEncoding.DecodeString(grant)
+	if err != nil {
+		return "", errGrantOver
+	}
+	permission, err := g.seal.Open(nil, nil, data, []byte(email))
+	if err != nil {
+		return "", errGrantOver
+	}
+	return string(permission), nil
+}
+
+// restore asks Google whether the permission still works.
+func (g *googleAuth) restore(grant, email string) (oauth2.TokenSource, error) {
+	permission, err := g.unseal(grant, email)
+	if err != nil {
+		return nil, err
+	}
+	provider, err := g.discover()
+	if err != nil {
+		return nil, err
+	}
+	app := g.app(provider)
+	source := app.TokenSource(webContext(context.Background()), &oauth2.Token{RefreshToken: permission})
+	if _, err := source.Token(); isOver(err) {
+		return nil, errGrantOver
+	} else if err != nil {
+		return nil, err
+	}
+	return source, nil
+}
+
+// isOver is when they took the permission back, or it is too old.
+func isOver(err error) bool {
+	var said *oauth2.RetrieveError
+	return errors.As(err, &said) && said.ErrorCode == "invalid_grant"
+}
+
+// revoke does its best: the app forgets the permission anyway.
+func (g *googleAuth) revoke(ctx context.Context, permission string) {
+	provider, err := g.discover()
+	if err != nil {
+		return
+	}
+	var at struct {
+		Revoke string `json:"revocation_endpoint"`
+	}
+	if provider.Claims(&at) != nil || at.Revoke == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, at.Revoke, strings.NewReader(url.Values{"token": {permission}}.Encode()))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		slog.Warn("cannot revoke a permission for Google Meet") // the error could have it in there
+		return
+	}
+	response.Body.Close()
 }
 
 // canMeet says whether this person can create a call in Google Meet.
@@ -106,8 +216,16 @@ func (s *Server) createMeet(l *link, place string, m *meeting, source oauth2.Tok
 	defer cancel()
 	var space struct{ Name, MeetingCode string }
 	ok := s.meetPost(ctx, "spaces", source, struct{}{}, &space) && spaceName.MatchString(space.Name) && meetCode.MatchString(space.MeetingCode)
+	over := false
+	if !ok {
+		_, err := source.Token()
+		over = isOver(err)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if over && s.meetSessions[l.email].source == source {
+		delete(s.meetSessions, l.email) // so the app asks them again
+	}
 	if s.meetings[place] != m {
 		return
 	}
@@ -121,7 +239,10 @@ func (s *Server) createMeet(l *link, place string, m *meeting, source oauth2.Tok
 				m.failed = map[string]bool{}
 			}
 			m.failed[l.email] = true
-			says := "Google could not create a Meet. The Google Meet API may be off, or the permission is over."
+			says := "Google could not create a Meet. The Google Meet API may be off."
+			if over {
+				says = "Google does not let us create a Meet for you anymore. Connect Google Meet again."
+			}
 			if slices.Contains(s.config.Providers, "livekit") {
 				m.provider = "livekit"
 				says += " This spot uses the call of the office."

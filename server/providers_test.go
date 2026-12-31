@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -223,4 +224,41 @@ func TestCallWhenGoogleFails(t *testing.T) {
 	ok(t, err)
 	c.say(map[string]string{"type": "spot", "place": "hall/spot-1"})
 	c.next("call", func(m map[string]any) bool { return m["provider"] == "livekit" })
+}
+
+// People keep their own permission. It works after a restart, for them and nobody else, until they end it.
+func TestMeetIsRemembered(t *testing.T) {
+	google := newFakeGoogle(t)
+	open := func() *testOffice {
+		o := openOffice(t, google, memoryStore{}, []string{"gluwa.com"}, nil)
+		o.config.Providers = []string{"livekit", "meet"}
+		return o
+	}
+	o := open()
+	token := o.signInAs(boss, "").Token
+	login := o.login(o.site.URL, boss)
+	login.Token = token
+	a := o.post("/api/meet", login)
+	var kept struct{ Grant string }
+	if json.Unmarshal([]byte(a.Text), &kept) != nil || kept.Grant == "" || strings.Contains(a.Text, "keep") {
+		t.Fatal(a.Status, a.Text)
+	}
+	ask := func(o *testOffice, token string, more map[string]any) int {
+		more["token"], more["protocol"] = token, protocol
+		return o.post("/api/meet", more).Status
+	}
+	o = open()
+	other := o.signInAs(alex, "").Token
+	if ask(o, other, map[string]any{"grant": kept.Grant}) != http.StatusForbidden || ask(o, token, map[string]any{"grant": kept.Grant[1:]}) != http.StatusForbidden || len(o.meetSessions) != 0 {
+		t.Fatal("somebody else used it")
+	}
+	if ask(o, token, map[string]any{"grant": kept.Grant}) != http.StatusOK || len(o.meetSessions) != 1 {
+		t.Fatal("forgot it")
+	}
+	if ask(o, token, map[string]any{"grant": kept.Grant, "forget": true}) != http.StatusOK || len(o.meetSessions) != 0 || !google.revoked.Load() {
+		t.Fatal("it did not end")
+	}
+	if ask(o, token, map[string]any{"grant": kept.Grant}) != http.StatusForbidden {
+		t.Fatal("it works again")
+	}
 }

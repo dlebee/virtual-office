@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -35,6 +37,7 @@ type googleAuth struct {
 	issuer    string
 	client    string // at Google, of the type "Desktop app"
 	secret    string
+	seal      cipher.AEAD // for the permissions that people keep for us; see serveMeet
 	allow     []string
 	addresses []string // of this office, as people type them
 
@@ -68,7 +71,17 @@ func newGoogleAuth(issuer, addresses, tokenKey, client, secret string, allow []s
 	mac := hmac.New(sha256.New, []byte(tokenKey))
 	mac.Write([]byte("calls and chats"))
 	key := hex.EncodeToString(mac.Sum(nil))
-	g := &googleAuth{key: key, salt: hashOf(key)[:32], issuer: issuer, client: client, secret: secret, allow: allow, challenges: map[string]time.Time{}}
+	mac.Reset()
+	mac.Write([]byte("google meet permissions")) // not the key above: every app has that one
+	block, err := aes.NewCipher(mac.Sum(nil))
+	if err != nil {
+		return nil, err
+	}
+	seal, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		return nil, err
+	}
+	g := &googleAuth{seal: seal, key: key, salt: hashOf(key)[:32], issuer: issuer, client: client, secret: secret, allow: allow, challenges: map[string]time.Time{}}
 	for text := range strings.SplitSeq(addresses, ",") {
 		address, err := cleanAddress(text)
 		if err != nil {
@@ -206,9 +219,8 @@ func (g *googleAuth) identify(ctx context.Context, login Login, access *oauth2.T
 	if err != nil {
 		return failed(err)
 	}
-	at := provider.Endpoint()
-	at.AuthStyle = oauth2.AuthStyleInParams
-	app := oauth2.Config{ClientID: g.client, ClientSecret: g.secret, Endpoint: at, RedirectURL: login.Redirect}
+	app := g.app(provider)
+	app.RedirectURL = login.Redirect
 	given, err := app.Exchange(webContext(ctx), login.Code, oauth2.VerifierOption(login.Verifier))
 	if err != nil {
 		return failed(err)
@@ -258,6 +270,12 @@ func (g *googleAuth) identify(ctx context.Context, login Login, access *oauth2.T
 		}
 	}
 	return who, nil
+}
+
+func (g *googleAuth) app(provider *oidc.Provider) oauth2.Config {
+	at := provider.Endpoint()
+	at.AuthStyle = oauth2.AuthStyleInParams
+	return oauth2.Config{ClientID: g.client, ClientSecret: g.secret, Endpoint: at}
 }
 
 func (g *googleAuth) Check(Login) error { return nil } // Identify did
