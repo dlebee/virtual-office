@@ -5,6 +5,7 @@ import bundled from './plugin.wasm?url'
 export type Package = typeof builtIn & { source: string; bytes: string }
 export const github = /^(?!.*\.\.)[\w-]+\/[\w.-]+@[\w.-]+$/
 export const example = 'pocket-gecko'
+export { builtIn }
 
 async function download(url: string, limit: number, signal: AbortSignal) {
   const response = await fetch(url, {

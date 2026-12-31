@@ -5,8 +5,8 @@ import { keyFor } from '../desktop'
 import type { Scene } from '../scene'
 import type { BoardConfig, Offset } from '../types'
 import { boardAt } from './board'
-import { broker, example, render, review, type Package } from './host'
-import { changeColor, dollars, percent, prices, search, trend, type Row } from './markets'
+import { broker, builtIn, example, render, review, type Package } from './host'
+import { changeColor, dollars, forget, lineColors, lines, type Move, moved, prices, search, signed, type Row } from './markets'
 
 type Shared = BoardConfig & Offset
 type Board = Omit<BoardConfig, 'place'> & Offset & { id: string; pkg: Package; shared?: boolean }
@@ -48,6 +48,13 @@ function Permissions({ pkg }: { pkg: Package }) {
   return <details><summary>Approved URLs · GET only</summary>{pkg.requests.map(p => <code key={p}>{p}</code>)}<small>SHA-256 {pkg.sha256}</small></details>
 }
 
+function Chart({ move, label }: { move: Move; label: string }) {
+  const { cex, dex } = lines(move, 180, 40)
+  return <svg viewBox="-3 -3 186 46" aria-label={label} fill="none" stroke-width="2.5" stroke-linejoin="round">
+    <path d={dex} stroke={lineColors.dex} /><path d={cex} stroke={lineColors.cex} />
+  </svg>
+}
+
 function Active({ board, scene, visible, save, move, remove, placing, draft }: {
   board: Board; scene: Scene; placing: boolean; draft: boolean; visible: boolean; save: (board: Board) => void; move: () => void; remove: () => void
 }) {
@@ -78,7 +85,7 @@ function Active({ board, scene, visible, save, move, remove, placing, draft }: {
       }
     }
     void load()
-    const timer = setInterval(load, 15 * 60_000)
+    const timer = setInterval(load, custom ? 15 * 60_000 : 60_000)
     return () => { clearInterval(timer); controller.abort() }
   }, [items, board.pkg, refresh, draft])
   useLayoutEffect(() => {
@@ -107,15 +114,15 @@ function Active({ board, scene, visible, save, move, remove, placing, draft }: {
             {index < board.tokens.length - 1 && <IconButton small icon={ArrowDown} label={'Move ' + id + ' down'} onClick={() => shift(index, 1)} />}
             <IconButton small icon={X} label={'Remove ' + id} onClick={() => save({ ...board, tokens: board.tokens.filter(t => t !== id) })} /></span>}</div>
         {custom ? null : !row ? 'Loading…' : row.error ? <small>{row.error}</small> :
-          <table><thead><tr><th>Venue</th><th>24h</th><th>7d</th></tr></thead><tbody>
-            {[row.dex, row.cex].map((v, i) => <tr key={i}><td>{i ? 'CEX' : 'DEX'} · {v.name}</td>{([24, 168] as const).map(hours => {
-              const path = trend(v, hours)
-              const value = hours === 24 ? v.day : v.week
-              return <td key={hours} style={{ color: changeColor(value) }}>{percent(value)}
-                {path && <svg viewBox="-3 -3 186 46" aria-label={hours === 24 ? '24 hour trend' : '7 day trend'}><path d={path} fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" /></svg>}
-              </td>
-            })}</tr>)}
-          </tbody></table>}
+          <>
+            <div class="moves">{([['24h', row.day], ['7d', row.week]] as const).map(([period, move]) => <figure key={period}>
+              <figcaption>{period} <b style={{ color: changeColor(move?.change) }}>{moved(move?.change)}</b></figcaption>
+              {move && <Chart move={move} label={period === '24h' ? '24 hour chart' : '7 day chart'} />}
+              {move && <small>{dollars(move.low)} – {dollars(move.high)}</small>}
+            </figure>)}</div>
+            <small><i style={{ background: lineColors.cex }} />{row.cex ?? 'No exchange'} {row.cex && dollars(row.price)}</small>
+            <small><i style={{ background: lineColors.dex }} />{row.dex ? `${row.dex.name} ${dollars(row.dex.price)}${row.dex.gap == null ? '' : ` (${signed(row.dex.gap)})`}` : 'No DEX pool'}</small>
+          </>}
       </section>
     })}
     {!board.shared && board.tokens.length < 4 && (custom ? <form onSubmit={e => {
@@ -124,9 +131,9 @@ function Active({ board, scene, visible, save, move, remove, placing, draft }: {
       if (!board.tokens.includes(value)) save({ ...board, tokens: [...board.tokens, value] })
       e.currentTarget.reset()
     }}><input name="value" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={100} aria-label="Board item" placeholder="Item ID" /><button>Add item</button></form> : <Tokens board={board} save={save} />)}
-    <small>{!custom && 'USD price by CoinGecko. Changes use completed hourly candles. A dash means missing data.'} {asOf && 'Checked ' + asOf}</small>
+    <small>{!custom && 'The percentages are of the exchange. DEX says how far the pool is from it.'} {asOf && 'Checked ' + asOf}</small>
     <Permissions pkg={board.pkg} />
-    <div><button onClick={() => setRefresh(refresh + 1)}>Refresh</button>
+    <div><button onClick={() => { forget(); setRefresh(refresh + 1) }}>Refresh</button>
       {!board.shared && <button onClick={move}>Move</button>}
       <button onClick={remove}>{board.shared ? 'Disable' : 'Uninstall'}</button></div>
   </>
@@ -137,7 +144,8 @@ export function Extensions({ scene, office, shared, selected, open }: Props) {
   const [boards, setBoards] = useState<Board[]>(() => {
     try {
       const saved: Board[] = JSON.parse(localStorage.getItem(key) ?? '[]')
-      return saved.flatMap(b => {
+      return saved.flatMap(old => {
+        const b = old.source === example ? { ...old, pkg: { ...old.pkg, ...builtIn } } : old // it is as new as the app
         if (!b.shared) return [b]
         const config = shared.find(c => sharedId(c) === b.id)
         return config ? [{ ...b, ...config }] : []
@@ -213,7 +221,7 @@ export function Extensions({ scene, office, shared, selected, open }: Props) {
       {moving ? <p>Move the pointer to preview {moving.pkg.name}. Click to place or press Esc to cancel.</p>
         : list && (candidate ? <>
           <b>{candidate.pkg.name} · {candidate.pkg.source}</b>
-          <small>Allow requests directly from this device? {candidate.pkg.api === 'board/1' ? 'The plugin can send configured token IDs to the listed URLs.' : 'Searches, token IDs and market pairs go to the listed URLs.'} Refreshes every 15 minutes while in the office.</small>
+          <small>Allow requests directly from this device? {candidate.pkg.api === 'board/1' ? 'The plugin can send configured token IDs to the listed URLs.' : 'Searches, token IDs and market pairs go to the listed URLs.'} {candidate.pkg.api === 'board/1' ? 'Refreshes every 15 minutes' : 'Refreshes every minute'} while in the office.</small>
           {candidate.pkg.requests.map(p => <code key={p}>{p}</code>)}
           <small>SHA-256 {candidate.pkg.sha256}</small>
           <button class="gold" onClick={approve}>{candidate.config ? 'Approve and enable' : 'Approve and place'}</button>
@@ -224,7 +232,7 @@ export function Extensions({ scene, office, shared, selected, open }: Props) {
             <button key={sharedId(c)} disabled={busy} onClick={() => preview(c.source, c)}>Review office board · {c.source} · {c.tokens.join(', ')} · {c.place}</button>)}
           <b>Personal boards</b>
           <button class="gold" disabled={busy} onClick={() => preview(example)}>🦎 Add Pocket Gecko</button>
-          <small>Compare 24h and 7d changes on DEX and CEX markets. Pick up to four tokens.</small>
+          <small>Prices on an exchange and on a DEX in one chart, over 24 hours and 7 days. Pick up to four tokens.</small>
           <input aria-label="GitHub source" value={source} placeholder="owner/repo@tag" onInput={e => setSource(e.currentTarget.value)} />
           <button disabled={busy || !source.trim()} onClick={() => preview(source.trim())}>Review from GitHub</button>
           <small>Reviewing a GitHub board downloads office.json and plugin.wasm from raw.githubusercontent.com.</small>

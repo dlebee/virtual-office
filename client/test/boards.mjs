@@ -14,6 +14,20 @@ await finish(async () => {
   const hour = Math.floor(Date.now() / 3600000) - 1
   const candles = price => Array.from({ length: 169 }, (_, ago) => [(hour - ago) * 3600, 0, 0, 0, ({ 0: price, 24: 100, 168: 80 })[ago] ?? 99 + 4 * Math.sin(ago / 3) - ago / 10])
   await page.route('https://raw.githubusercontent.com/org/board/v1/*', route => route.fulfill({ body: readFileSync('src/extensions/' + route.request().url().split('/').pop()) }))
+  const pairs = { CTCUSD: 0.1, XXBTZUSD: 90000, XETHZUSD: 2500, SPACEUSD: 0.005, TAOUSD: 300 }
+  let kraken = true
+  await page.route('https://api.kraken.com/0/public/*', route => {
+    const url = new URL(route.request().url()), asked = url.searchParams.get('pair').split(',')
+    calls.push(url.href)
+    if (!kraken) return route.fulfill({ json: { error: ['EGeneral:Too many requests'] } })
+    return route.fulfill({ json: { error: [], result: Object.fromEntries(asked.map(pair => [pair, url.pathname.endsWith('Ticker')
+      ? { a: [String(pairs[pair] * 1.001)], b: [String(pairs[pair] * 0.999)] } : candles(90).map(([time, ...rest]) => [time, ...rest.map(n => String(n * pairs[pair] / 100))])])) } })
+  })
+  await page.route('https://dex.creditcoin.org/graphql?*', route => {
+    calls.push(route.request().url())
+    // Nobody traded for days: the price holds, and the line goes on.
+    return route.fulfill({ json: { data: { poolHourDatas: { nodes: [{ timestamp: (hour - 60) * 3600, token0PriceInToken1: '0.102' }, { timestamp: (hour - 200) * 3600, token0PriceInToken1: '0.09' }] } } } })
+  })
   await page.route('https://www.okx.com/api/v5/market/candles?*', route => {
     calls.push(route.request().url())
     return route.fulfill({ json: { data: candles(90).map(([time, ...rest]) => [String(time * 1000), ...rest]) } })
@@ -21,13 +35,9 @@ await finish(async () => {
   await page.route(/^https:\/\/api\.(coingecko|geckoterminal|exchange\.coinbase)\.com\//, route => {
     const url = route.request().url()
     calls.push(url)
-    const native = url.match(/\/coins\/(ethereum|bitcoin)\?/)?.[1]
-    const symbol = native === 'ethereum' ? 'ETH' : 'BTC'
-    const json = native ? { symbol, market_data: { current_price: { usd: native === 'ethereum' ? 2500 : 90000 } }, platforms: {}, tickers: [{ market: { identifier: 'gdax' }, coin_id: native, base: symbol, target: 'USD' }] }
-      : url.includes('/search?') ? { coins: [{ id: 'uniswap', symbol: 'UNI', name: 'Uniswap' }, { id: 'creditcoin-2', symbol: 'CTC', name: 'Creditcoin' }] }
-      : url.includes('/coins/creditcoin-2') ? { symbol: 'ctc', market_data: { current_price: { usd: 0.1 } }, platforms: {}, tickers: [{ market: { identifier: 'okex' }, coin_id: 'creditcoin-2', base: 'CTC', target: 'USDT' }] }
-      : url.includes('/coins/') ? { symbol: url.includes('spacecoin-2') ? 'space' : 'uni', market_data: { current_price: { usd: 5 } }, platforms: { ethereum: '0xabc' }, tickers: [{ market: { identifier: 'gdax' }, coin_id: url.includes('spacecoin-2') ? 'spacecoin-2' : 'uniswap', base: 'UNI', target: 'USD' }] }
-      : url.includes('/tokens/') ? { data: [{ attributes: { address: 'pool' }, relationships: { base_token: { data: { id: 'eth_0xabc' } }, dex: { data: { id: 'Uniswap' } } } }] }
+    const json = url.includes('/search?') ? { coins: [{ id: 'uniswap', symbol: 'UNI', name: 'Uniswap' }, { id: 'creditcoin-2', symbol: 'CTC', name: 'Creditcoin' }] }
+      : url.includes('/coins/') ? { symbol: 'uni', name: 'Uniswap', market_data: { current_price: { usd: 5 } }, platforms: { ethereum: '0xabc' }, tickers: [{ market: { identifier: 'gdax' }, coin_id: 'uniswap', base: 'UNI', target: 'USD' }] }
+      : url.includes('/tokens/') ? { data: [['quiet', '1'], ['busy', '900']].map(([address, h24]) => ({ attributes: { address, volume_usd: { h24 } }, relationships: { base_token: { data: { id: 'eth_0xabc' } }, quote_token: { data: { id: 'eth_0xdef' } }, dex: { data: { id: 'Uniswap' } } } })) }
       : url.includes('/ohlcv/') ? { data: { attributes: { ohlcv_list: candles(110) } } }
       : candles(90)
     return route.fulfill({ json })
@@ -39,9 +49,9 @@ await finish(async () => {
   await page.waitForFunction(() => window.office.scene.boards.size === 1)
   await click('Extensions')
   await page.getByText(/Office · Pocket Gecko/).click()
-  await page.getByText('DEX · No pool').first().waitFor()
-  await page.getByText('ETH $2,500', { exact: true }).waitFor()
+  await page.getByText('ETH $2,500.00', { exact: true }).waitFor()
   await page.getByText('BTC $90,000', { exact: true }).waitFor()
+  await page.getByText('PenguinSwap $0.1020 (+2.0%)', { exact: true }).waitFor()
   await click('Disable')
   await page.getByText(/Review office board/).waitFor()
   assert.match(await page.evaluate(() => JSON.stringify(localStorage)), /\.off/)
@@ -53,14 +63,25 @@ await finish(async () => {
   await page.getByText('Approve and enable').waitFor()
   assert.equal(calls.length, 0)
   await click('Approve and enable')
-  await page.getByText('DEX · No pool').first().waitFor()
-  await page.getByText('ETH $2,500', { exact: true }).waitFor()
+  await page.getByText('ETH $2,500.00', { exact: true }).waitFor()
   await page.getByText('BTC $90,000', { exact: true }).waitFor()
+  await page.getByText('PenguinSwap $0.1020 (+2.0%)', { exact: true }).waitFor()
   assert.equal(await page.getByText('Move', { exact: true }).count(), 0)
   await page.waitForFunction(() => window.office.scene.centerpiece?.turning.length === 2)
-  await page.locator('.extensions td svg').first().waitFor()
-  assert.equal(await page.locator('.extensions section').last().locator('svg[aria-label]').count() >= 2, true)
-  assert.ok(calls.some(url => url.includes('/coins/spacecoin-2?')))
+  // Every coin has two charts, and in each both lines go all the way across.
+  const charts = await page.locator('.extensions .moves svg').evaluateAll(all => all.map(svg => [...svg.querySelectorAll('path')].map(p => p.getAttribute('d'))))
+  assert.equal(charts.length, 8)
+  for (const line of charts.flat()) assert.match(line, /^M0\.0 [\d.]+L.*L180\.0 [\d.]+$/)
+  assert.ok(calls.some(url => url.includes('/bsc/pools/0x2feb1d95')))
+  assert.ok(!calls.some(url => url.includes('coingecko.com')))
+  // The exchange goes away for a moment: its last prices stay.
+  kraken = false
+  calls.length = 0
+  await click('Refresh')
+  await page.waitForTimeout(600)
+  assert.ok(calls.some(url => url.includes('kraken.com')))
+  await page.getByText('ETH $2,500.00', { exact: true }).waitFor()
+  kraken = true
   await page.waitForTimeout(400)
   await click('Close extensions')
   await page.waitForTimeout(400)
@@ -81,15 +102,16 @@ await finish(async () => {
   await page.mouse.click(485, 445)
   await page.getByLabel('Search CoinGecko').fill('uni')
   await page.getByText('+ Uniswap · UNI (uniswap)').click()
-  for (const value of ['+10.00%', '+37.50%', '-10.00%', '+12.50%']) await page.getByText(value, { exact: true }).waitFor()
+  for (const value of ['▼ 10.0%', '▲ 12.5%', 'Uniswap · eth $110.00 (+22.2%)']) await page.getByText(value, { exact: true }).waitFor()
+  assert.ok(calls.some(url => url.includes('/pools/busy/')) && !calls.some(url => url.includes('/pools/quiet/')))
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
   await page.screenshot({ path: 'test/boards.png' })
   await click('Close extensions')
   await page.mouse.click(485, 405)
-  await page.getByText('+37.50%', { exact: true }).waitFor()
+  await page.getByText('▲ 12.5%', { exact: true }).waitFor()
   await page.getByLabel('Search CoinGecko').fill('ctc')
   await page.getByText('+ Creditcoin · CTC (creditcoin-2)').click()
-  await page.getByText('DEX · No pool').waitFor()
+  await page.getByText(/^PenguinSwap/).waitFor()
   await click('Move creditcoin-2 up')
   assert.match(await page.locator('.extensions section').first().innerText(), /CTC/)
   await click('Move')

@@ -20,12 +20,17 @@ Keep secrets out of this configuration. Everyone in the office receives it.
 
 ### Reading Pocket Gecko
 
-The charts show hourly closes over 24 hours and seven days. Missing hours break the line. Each line scales to its own range. The price is CoinGecko's USD quote. Percentages compare the last completed UTC hour's close with the close
-24 or 168 hours earlier. The DEX row uses a single GeckoTerminal pool in USD, selected from the first
-matching pools for the primary supported contract or the first supported alternative. The CEX row uses
-a Coinbase USD pair or, if absent, OKX USDT, matched by CoinGecko ID. USD and USDT can diverge.
-These are examples of individual markets. A dash means a close was missing, or the venue could not be loaded.
-Native coins without a supported contract may have no DEX row data. Public APIs can rate-limit clients.
+Each token has a chart for 24 hours and one for seven days, with the exchange (blue) and the DEX (orange) in
+the same scale. The percentage above it is how the exchange price moved, below it are its lowest and highest
+hourly price. On the right is the price on the exchange, and how far the DEX is from it.
+
+Creditcoin, Bitcoin, Ethereum, Spacecoin and Bittensor use Kraken and a fixed pool each, listed in
+[markets.ts](client/src/extensions/markets.ts). The pool's price is in its stablecoin. Any other token is
+looked up at CoinGecko: Kraken, Coinbase or OKX (USDT), and the pool with the most trade in the last day.
+
+When nobody trades, the last price holds. A line is missing if the market is younger than the chart or could
+not be loaded. Kraken's price is new every minute, pools every three minutes, history every ten. When a source
+fails, its last prices stay for up to 15 minutes. Public APIs can rate-limit clients.
 
 ## Publishing a GitHub board
 

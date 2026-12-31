@@ -1,12 +1,12 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { Offset } from '../types'
-import { changeColor, dollars, percent, trend, type Row } from './markets'
+import { changeColor, dollars, lineColors, lines, moved, signed, type Row } from './markets'
 
-export function boardAt(id: string, position: Offset, name: string, rows: Row[], lines?: string[], preview = false) {
+export function boardAt(id: string, position: Offset, name: string, rows: Row[], texts?: string[], preview = false) {
   const canvas = document.createElement('canvas')
   canvas.width = 960
-  canvas.height = 198 + Math.max(lines?.length ?? rows.length, 1) * 192
+  canvas.height = 198 + Math.max(texts?.length ?? rows.length, 1) * 192
   const c = canvas.getContext('2d')!
   const ink = '#193b39'
   const mint = '#b9edc9'
@@ -20,35 +20,39 @@ export function boardAt(id: string, position: Offset, name: string, rows: Row[],
   c.fillStyle = mint
   c.fillRect(0, 0, 960, 100)
   label('🦎  ' + name, 28, 68, 54, ink, 660)
-  if (lines) {
-    lines.forEach((line, i) => label(line, 38, 210 + i * 192, 70, ink, 880))
+  if (texts) {
+    texts.forEach((text, i) => label(text, 38, 210 + i * 192, 70, ink, 880))
   } else {
-    label('CoinGecko', 718, 65, 36)
-    for (const [i, title] of ['Token · USD', 'Venue', '24h', '7d'].entries()) label(title, [32, 303, 528, 755][i], 160, 36, '#687768')
+    for (const [text, x, color] of [['Exchange', 610, lineColors.cex], ['DEX', 842, lineColors.dex]] as const) {
+      c.fillStyle = color
+      c.fillRect(x - 44, 50, 34, 8)
+      label(text, x, 66, 34)
+    }
+    for (const [i, title] of ['Token', '24h', '7d', 'USD'].entries()) label(title, [32, 232, 482, 732][i], 158, 34, '#687768')
     if (!rows.length) label('Click to add a token  +', 32, 257, 48)
     rows.forEach((row, i) => {
       const y = 188 + 192 * i
       c.fillStyle = i % 2 ? '#fff7e2' : '#eff3de'
       c.fillRect(0, y, 960, 192)
-      label(row.symbol, 32, y + 80, 49, ink, 248)
-      label(dollars(row.price), 32, y + 137, 38, ink, 248)
-      ;[row.dex, row.cex].forEach((venue, j) => {
-        const baseline = y + 59 + j * 94
-        label(j ? 'CEX' : 'DEX', 303, baseline, 39, j ? '#80519d' : '#2e7093')
-        ;[venue.day, venue.week].forEach((n, k) => {
-          const x = 477 + 227 * k
-          label(percent(n), x, baseline - 12, 41, changeColor(n), 207)
-          const path = trend(venue, k ? 168 : 24)
-          if (!path) return
-          c.save()
-          c.translate(x, baseline - 3)
-          c.strokeStyle = changeColor(n)
-          c.lineWidth = 6
-          c.lineJoin = 'round'
-          c.stroke(new Path2D(path))
-          c.restore()
-        })
-      })
+      label(row.symbol, 32, y + 92, 50, ink, 180)
+      label(row.name, 32, y + 136, 28, '#687768', 180)
+      for (const [move, x] of [[row.day, 232], [row.week, 482]] as const) {
+        label(moved(move?.change), x, y + 48, 38, changeColor(move?.change), 220)
+        if (!move) continue
+        const paths = lines(move, 218, 68)
+        c.save()
+        c.translate(x, y + 68)
+        c.lineWidth = 5
+        c.lineJoin = 'round'
+        for (const which of ['dex', 'cex'] as const) {
+          c.strokeStyle = lineColors[which]
+          c.stroke(new Path2D(paths[which]))
+        }
+        c.restore()
+        label(dollars(move.low) + ' – ' + dollars(move.high), x, y + 172, 23, '#687768', 222)
+      }
+      label(dollars(row.price), 732, y + 88, 46, ink, 206)
+      label(row.error ? 'No prices' : row.dex ? 'DEX ' + (row.dex.gap == null ? dollars(row.dex.price) : signed(row.dex.gap)) : 'No DEX', 732, y + 138, 34, row.dex ? '#a85f0c' : '#687768', 206)
     })
   }
   const texture = new THREE.CanvasTexture(canvas)
