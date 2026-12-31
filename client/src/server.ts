@@ -82,10 +82,16 @@ const savedFor = (server: string) => {
   return known?.server === server ? known : undefined
 }
 
+/** Who is signed in here; undefined until we know. */
+export const account = signal<string | undefined>(savedLogin() ? undefined : '')
+/** The office where somebody signed out, to sign in again. */
+export const signedOutOf = signal('')
+
 function signedIn(login: Login, { config, you }: Answer): Session {
   saveLogin(login)
   address.value = login.server
   company.value = config.company
+  account.value = you?.email || (you?.guest ? `${you.name} (guest)` : config.company && 'the password of the office')
   return { server: login.server, login, config, you: you ?? { admin: false, guest: false } }
 }
 

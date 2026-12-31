@@ -36,6 +36,30 @@ await test(240, async (apps) => {
   assert.ok(to.frames > from.frames)
   step(`an encrypted call both ways, without a question from the browser: ${to.frames - from.frames} frames in 5 s`)
 
+  const inCall = () => anaIn.evaluate(async () => {
+    const { room } = window.office.call
+    const now = room.getActiveDevice('audioinput')
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    const used = room.localParticipant.getTrackPublication('microphone').track.mediaStreamTrack.label
+    return { used, now: devices.find((d) => d.kind === 'audioinput' && d.deviceId === now)?.label, loud: [...document.querySelectorAll('body > audio')].map((a) => a.volume) }
+  })
+  await ana.page.getByRole('button', { name: 'Settings', exact: true }).click()
+  assert.ok(await ana.page.locator('#try').isDisabled()) // the call has them
+  const names = () => ana.page.locator('#audioinput option').allTextContents()
+  await until('the settings know the names from the call', async () => (await names()).length > 2)
+  const other = (await names()).slice(1).find((n) => !n.includes('Default')) 
+  const before = (await inCall()).used
+  const next = (await names()).slice(1).find((n) => n !== before && !n.includes('Default')) ?? other
+  await ana.page.locator('#audioinput').selectOption(next)
+  await until('the call uses the other microphone', async () => (await inCall()).used === next)
+  await ana.page.locator('#volume').fill('40')
+  await ana.page.locator('#volume').dispatchEvent('change')
+  await until('others are quieter', async () => { const { loud } = await inCall(); return loud.length === 1 && loud[0] === 0.4 })
+  await ana.page.screenshot({ path: '/pictures/devices-in-call.png' })
+  await ana.page.getByRole('button', { name: 'Close settings' }).click()
+  assert.deepEqual(await benIn.evaluate(() => [...document.querySelectorAll('body > audio')].map((a) => a.volume)), [1])
+  step(`the settings change the microphone and the volume of a call that runs: ${before} -> ${next}`)
+
   await ana.page.evaluate(() => { window.shown = []; window.Notification = class { constructor(title, { body }) { window.shown.push({ title, body, it: this }) } close() {} } })
   assert.equal(await anaIn.evaluate(() => Notification.permission), 'denied')
   await ana.page.evaluate(() => { document.hasFocus = () => false })

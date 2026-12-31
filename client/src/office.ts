@@ -1,9 +1,9 @@
-import { signal } from '@preact/signals'
+import { effect, signal } from '@preact/signals'
 import { Track } from 'livekit-client'
 import { Call } from './call'
 import * as chat from './chat'
 import { desktop } from './desktop'
-import { callSettings } from './devices'
+import { callSettings, useIn, volume, watchDevices } from './devices'
 import { encrypt, saveInside } from './keys'
 import { reacted } from './reactions'
 import { Link, type Who } from './link'
@@ -87,7 +87,10 @@ export const call = new Call({
   settings: callSettings,
   prepare: (room) => {
     room.on('trackSubscribed', (track) => {
-      if (track.kind === Track.Kind.Audio) document.body.append(track.attach())
+      if (track.kind !== Track.Kind.Audio) return
+      const element = track.attach()
+      element.volume = volume.value
+      document.body.append(element)
     })
     room.on('trackUnsubscribed', (track) => {
       if (track.kind === Track.Kind.Audio) track.detach().forEach((element) => element.remove())
@@ -102,9 +105,17 @@ export const call = new Call({
     await onlyCall()
     await room.localParticipant.setMicrophoneEnabled(microphone.value)
     await room.localParticipant.setCameraEnabled(camera.value)
+    await useIn(room).catch(deviceFailed)
   },
   changed: () => { callChanges.value++ },
   failed: (message) => { notice.value = `Call: ${message}` },
+})
+
+const deviceFailed = (error: Error) => { notice.value = `Could not switch: ${error.message}` }
+watchDevices(() => { if (call.room?.localParticipant.isMicrophoneEnabled || call.room?.localParticipant.isCameraEnabled) void useIn(call.room).catch(deviceFailed) })
+effect(() => {
+  const loud = volume.value // read here, also while nobody is to be heard
+  for (const element of document.querySelectorAll<HTMLAudioElement>('body > audio')) element.volume = loud
 })
 
 /** The desktop app has other offices too, but there is one microphone and one camera. */

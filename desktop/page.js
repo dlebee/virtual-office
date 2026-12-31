@@ -50,7 +50,8 @@
       version: APP_VERSION,
       addressOf: (id) => 'PAGE_ADDRESS'.replace('ID', id),
       onOffices: on('offices'), onReload: on('reload'),
-      show: (id) => void call('show', id), remove: (id) => void call('remove', id), add: () => void call('add'),
+      onDevices: on('devices'), setDevices: (part) => void call('devices', part),
+      show: (id) => void call('show', id), remove: (id) => void call('remove', id), signOut: (id) => void call('signOut', id), add: () => void call('add'),
       sideBySide: (on) => void call('sideBySide', Number(on)),
     };
     return;
@@ -75,10 +76,11 @@
     report: (status) => void call('report', status),
     notify: (message) => void call('notify', message),
     openMeet: (name) => call('openMeet', name), closeMeet: () => void call('closeMeet'),
+    onDevices: on('devices'), setDevices: (part) => void call('devices', part),
     startCall: () => call('startCall'),
     callEnded: () => void call('callEnded'),
     signInWithGoogle: (ask) => call('signInWithGoogle', ask),
     farther: () => void call('farther'), closer: () => void call('closer'), touched: () => void call('touched'),
-    onHere: on('here'), onIdle: on('idle'), onOpen: on('open'), onEndCall: on('endCall'), onJoin: on('join'),
+    onHere: on('here'), onIdle: on('idle'), onOpen: on('open'), onEndCall: on('endCall'), onSignOut: on('signOut'), onJoin: on('join'),
   };
 })();

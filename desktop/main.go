@@ -14,7 +14,18 @@ import (
 )
 
 // Set when it is built; see packaging/ldflags.sh.
-var version = "dev"
+var version, release = "dev", ""
+
+// versionName is what people see.
+func versionName() string {
+	switch {
+	case release != "":
+		return version
+	case version == "dev":
+		return "dev build"
+	}
+	return version + " (dev build)"
+}
 
 const (
 	appID    = "app.office.desktop"
@@ -26,7 +37,7 @@ func main() {
 	showVersion := flag.Bool("version", false, "print the version")
 	flag.Parse()
 	if *showVersion {
-		fmt.Println("3D Virtual Office", version)
+		fmt.Println("3D Virtual Office", version) // the release checks this
 		return
 	}
 	if !canStart() {

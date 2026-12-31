@@ -3,10 +3,11 @@ import { officePicture } from './badge'
 import { chats, type Message, show, shown, unread, unreadCount, watchMessages } from './chat'
 import { desktop, looking } from './desktop'
 import { gifIn } from './gifs'
-import { forgetLogin } from './keys'
+import { forgetLogin, forgetMeet } from './keys'
 import { type Ask, asks, leave, leaveCall, notice, online, session, state } from './office'
 import { areaName } from './plan'
-import { address, company, invitation, readInvitation } from './server'
+import { account, address, company, invitation, readInvitation, signedOutOf } from './server'
+import type { Devices } from './types'
 
 /**
  * What the desktop app gives the client: an object at `window.desktop`, there before the client's own script runs.
@@ -27,7 +28,7 @@ export type Shell = {
    * keep the name from before. An empty one means that nobody is signed in here any more. `unread` has questions too.
    * `image` is the picture of the office, a small PNG as a data address; empty if it has none, left out while unknown.
    */
-  report(status: { name?: string; image?: string; server?: string; connected: boolean; unread: number }): void
+  report(status: { name?: string; image?: string; email?: string; server?: string; connected: boolean; unread: number }): void
   /** Shows a notification of the computer. The text was encrypted on its way here, so it must not go anywhere else. */
   notify(message: { title: string; body: string; channel: string }): void
   /**
@@ -41,6 +42,12 @@ export type Shell = {
   closeMeet?(): void
   /** The microphone and the camera are off. May come more than once. */
   callEnded(): void
+  /**
+   * Optional: the microphone, speaker and camera of all offices, by their names, and how loud others are, in percent. An
+   * empty name is what the computer uses. `known` is what this page sees. `onDevices` tells of every change.
+   */
+  setDevices?(part: Partial<Devices>): void
+  onDevices?(act: (devices: Devices) => void): void
   /**
    * Optional: lets somebody sign in with Google in the browser of the computer, for the client of this office at Google.
    * The office gets the ID token for what comes back, with this nonce in it.
@@ -70,6 +77,8 @@ export type Shell = {
   onIdle?(act: (computer: { idle: boolean; locked: boolean }) => void): void
   /** Optional, for a shared localStorage: this office is being removed. The client leaves, forgets the sign-in and reports an empty name. */
   onForget?(act: () => void): void
+  /** Optional: somebody signs out in the settings of the app. The office stays in the list, to sign in again. */
+  onSignOut?(act: () => void): void
   /**
    * Optional: somebody opened a link of the app, such as an invitation. Pass it on as it is, to a page where nobody is
    * signed in, also if it is what started the app. The part after # is a secret: never write it down. The client only
@@ -123,13 +132,21 @@ effect(() => {
   if (!now.config.image) { image.value = ''; return }
   void officePicture(now.server + now.config.image).then((made) => { if (session.peek() === now) image.value = made }, () => {}) // then the one from before stays
 })
-effect(() => desktop.report({ name: company.value, image: image.value, server: address.value, connected: online.value, unread: unreadCount.value + asks.value.length }))
+effect(() => desktop.report({ name: company.value, image: image.value, email: account.value, server: address.value, connected: online.value, unread: unreadCount.value + asks.value.length }))
 desktop.onOpen(open)
 desktop.onEndCall((because) => void leaveCall(because))
 desktop.onForget?.(() => {
   leave()
   forgetLogin()
-  address.value = company.value = ''
+  account.value = address.value = company.value = ''
+})
+desktop.onSignOut?.(() => {
+  const server = address.value
+  leave()
+  forgetLogin()
+  forgetMeet()
+  account.value = ''
+  signedOutOf.value = server ?? ''
 })
 desktop.onJoin?.((link) => {
   const read = readInvitation(link)

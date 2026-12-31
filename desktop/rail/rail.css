@@ -35,7 +35,7 @@ nav > * { flex: none; }
 #gear { display: grid; place-items: center; width: 44px; height: 44px; margin: auto auto 0; border-radius: 50%; opacity: 0.75; }
 #gear:hover { opacity: 1; background: #34455f; }
 
-dialog { width: min(520px, 92vw); padding: 0; border: 0; border-radius: 18px; background: #faf7f0; color: #1b2a41; line-height: 1.4; box-shadow: 0 12px 48px #0006; font-weight: 400; }
+dialog { width: min(600px, 92vw); padding: 0; border: 0; border-radius: 18px; background: #faf7f0; color: #1b2a41; line-height: 1.4; box-shadow: 0 12px 48px #0006; font-weight: 400; }
 dialog::backdrop { background: #1b2a4199; }
 dialog b, dialog button { font-weight: 600; }
 dialog small { color: #5d6675; font-size: 13px; }
@@ -53,6 +53,9 @@ dialog h1 { margin: 0; font-size: 20px; }
 .about { display: grid; flex: 1; min-width: 0; }
 .about > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .leave { padding: 7px 14px; border-radius: 9px; background: none; color: #b0392a; }
+.out { padding: 7px 12px; border-radius: 9px; background: #1b2a4112; }
+.out:hover { background: #1b2a4124; }
+.account:empty { display: none; }
 .leave:hover { background: #b0392a1a; }
 .entry.danger { display: grid; gap: 8px; padding: 16px; border: 2px solid #c8402f; background: #fdf1ef; }
 .danger p { margin: 0; }
@@ -60,3 +63,17 @@ dialog h1 { margin: 0; font-size: 20px; }
 .answers button { padding: 9px 16px; border-radius: 9px; background: #1b2a4118; }
 .answers .destroy { background: #c8402f; color: #fff; }
 .answers .destroy:hover { background: #a83223; }
+
+#panel-devices:not([hidden]) { grid-template-columns: 130px 1fr; align-items: center; gap: 14px 12px; }
+#panel-devices .answers, #trial, #hint { grid-column: 1 / -1; }
+#panel-devices label { font-weight: 600; }
+select { width: 100%; padding: 9px 10px; border: 1px solid #1b2a4140; border-radius: 9px; background: #fff; color: inherit; font: inherit; color-scheme: light; }
+.slider { display: flex; align-items: center; gap: 12px; }
+.slider input { flex: 1; accent-color: #e0a93b; }
+.slider output { width: 46px; text-align: right; }
+#trial { display: grid; gap: 8px; justify-items: center; }
+#trial[hidden] { display: none; }
+#mirror { width: 260px; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 12px; background: #1b2a41; transform: scaleX(-1); }
+#level { width: 260px; height: 12px; }
+#panel-devices .answers button:hover { background: #1b2a4128; }
+button:disabled { opacity: 0.45; cursor: default; }

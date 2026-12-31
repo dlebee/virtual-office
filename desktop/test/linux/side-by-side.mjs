@@ -39,10 +39,10 @@ await test(300, async (apps) => {
   const scroll = async (dy, times = 1, dx = 0) => { for (let i = 0; i < times; i++) { await page.mouse.wheel(dx, dy); await wait(40) } }
   const still = () => wait(900) // a new swipe, after any change
   const button = page.getByRole('button', { name: 'Offices side by side' })
-  const farthest = async (frame) => { // most of the way at once
+  const farthest = async (frame) => {
     await scroll(100)
-    await frame.evaluate(() => { const { camera, controls } = window.office.scene; camera.position.sub(controls.target).setLength(290).add(controls.target) })
-    await until('the map is at its farthest', async () => { await scroll(100, 2); return (await far(frame)) > 329 })
+    await frame.evaluate(() => { window.office.scene.far = 330 }) // the rest of the way: every step takes long here
+    await until('the map is at its farthest', async () => (await far(frame)) > 329)
   }
 
   await add(8090)
@@ -161,24 +161,5 @@ await test(300, async (apps) => {
   await picture('three')
   step('a swipe sideways shows more of them')
 
-  const press = (name) => page.getByRole('button', { name, exact: true }).click()
-  await press('Settings')
-  await page.screenshot({ path: '/pictures/settings.png' })
-  await press('Leave West')
-  await press('Keep it')
-  await wait(500)
-  assert.equal((await panes()).length, 3)
-  await press('Leave West')
-  await page.screenshot({ path: '/pictures/leaving.png' })
-  await press('Leave permanently')
-  await until('West is gone', async () => (await panes()).map((p) => p.name).join() === 'North,South')
-  assert.equal(await page.locator('.entry').count(), 2)
-  await page.getByRole('tab', { name: 'About' }).click()
-  await page.getByText(/^Version /).waitFor()
-  await page.keyboard.press('Escape')
-  assert.equal(await page.getByRole('dialog').count(), 0)
-  await page.reload()
-  await until('and stays away', async () => (await panes()).map((p) => p.name).join() === 'North,South')
-  step('an office is left in the settings of the app')
   assert.deepEqual(errors, [])
 })

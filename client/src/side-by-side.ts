@@ -3,7 +3,7 @@ import { desktop, sideBySide } from './desktop'
 // The desktop app shows its offices next to each other for whoever scrolls on when the map is at its farthest.
 
 const PUSH = 150 // in pixels of scrolling; a step of a mouse wheel is about 100
-const LONG_PUSH = 1200 // for who never paused, so what is left of a swipe is not enough
+const LONG_PUSH = 3000 // for who never paused, so what is left of a swipe is not enough
 const PAUSE = 250 // ms without scrolling between two swipes
 const REST = 600 // ms after a change, and until that swipe is over
 

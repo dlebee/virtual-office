@@ -66,3 +66,7 @@ export type State = {
 export type CallInfo = { place?: string; provider?: 'meet' | 'livekit'; starting?: boolean; meet?: string; room: string; token: string }
 
 export const areaOf = (place: string) => place.split('/')[0]
+
+export type DeviceKind = 'audioinput' | 'audiooutput' | 'videoinput'
+/** What the settings of the desktop app say about calls. */
+export type Devices = { picked: Partial<Record<DeviceKind, string>>; known: Partial<Record<DeviceKind, string[]>>; volume: number }

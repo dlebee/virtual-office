@@ -7,7 +7,7 @@ import { forgetLogin, savedLogin, wasInside } from './keys'
 import type { Who } from './link'
 import { enter, notice } from './office'
 import { version, WrongVersion } from './protocol'
-import { address, askGoogle, company, connect, find, finishGoogle, type Found, invitation, join, NoAnswer, openTo, readInvitation, type Session, suggestedServer } from './server'
+import { account, address, askGoogle, company, connect, find, finishGoogle, type Found, invitation, join, NoAnswer, openTo, readInvitation, type Session, signedOutOf, suggestedServer } from './server'
 
 const PROFILE = keyFor('office.profile')
 export const profile = (): Who => ({ name: '', team: '', also: [], computer: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)], color: '', ...JSON.parse(localStorage.getItem(PROFILE) ?? localStorage.getItem('office.profile') ?? '{}') })
@@ -105,6 +105,15 @@ export function Door() {
     void remember()
     return () => { remembering.current = false }
   }, [])
+
+  const out = signedOutOf.value
+  useEffect(() => {
+    if (!out) return
+    signedOutOf.value = ''
+    setFound(undefined)
+    setServer(out)
+    void attempt(out)
+  }, [out])
 
   const invited = invitation.value
   useEffect(() => { // only looks who is there; the rest waits for the code
@@ -214,7 +223,7 @@ export function Door() {
       <button class="gold">Walk in</button>
       <button type="button" class="plain" onClick={() => {
         forgetLogin()
-        notice.value = company.value = address.value = ''
+        notice.value = company.value = address.value = account.value = ''
         setFound(undefined)
       }}>{found.you.guest ? 'End my visit (coming back needs a new invitation)' : 'Sign out'}</button>
       <p class="problem" role="status">{notice}</p>

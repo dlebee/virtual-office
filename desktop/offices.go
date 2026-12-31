@@ -26,6 +26,8 @@ type office struct {
 	// Where the browser for Google Meet keeps its sign-in. Every office has its own, so two can have different accounts.
 	Profile string `json:"profile,omitempty"`
 
+	Email string `json:"email,omitempty"` // who is signed in, for the settings
+
 	page      *page
 	loaded    bool
 	connected bool
@@ -61,6 +63,8 @@ type offices struct {
 	focused  bool
 	computer computer
 	saved    string
+	devices  devices
+	last     int // the highest id so far
 }
 
 type saved struct {
@@ -83,6 +87,7 @@ func openOffices(folder string) (*offices, error) {
 		o.page = newPage()
 		s.list = append(s.list, o)
 	}
+	s.devices = readDevices(s.file("devices"))
 	if len(s.list) == 0 {
 		s.newOffice()
 	}
@@ -117,6 +122,7 @@ func (s *offices) tell() {
 		Name      string `json:"name"`
 		Server    string `json:"server"`
 		Image     string `json:"image"`
+		Email     string `json:"email"`
 		Connected bool   `json:"connected"`
 		Unread    int    `json:"unread"`
 		InCall    bool   `json:"inCall"`
@@ -128,14 +134,16 @@ func (s *offices) tell() {
 	keep := saved{Active: s.active.ID, Offices: []*office{}}
 	for _, o := range s.list {
 		shown := o == s.active || s.together && o.Name != ""
-		rows = append(rows, row{o.ID, o.Name, o.Server, o.Image, o.connected, o.unread, o.inCall, o == s.active, shown})
+		rows = append(rows, row{o.ID, o.Name, o.Server, o.Image, o.Email, o.connected, o.unread, o.inCall, o == s.active, shown})
 		o.page.set("here", here{shown, o == s.active && s.focused, shown && s.together})
 		o.page.set("idle", s.computer)
+		o.page.set("devices", s.devices)
 		if o.Name != "" {
 			keep.Offices = append(keep.Offices, o)
 		}
 	}
 	s.rail.set("offices", rows)
+	s.rail.set("devices", s.devices)
 	if data, _ := json.Marshal(keep); string(data) != s.saved {
 		s.saved = string(data)
 		if err := writeFile(s.file("offices"), data); err != nil {
@@ -154,10 +162,11 @@ func (s *offices) find(id int) *office {
 }
 
 func (s *offices) newOffice() *office {
-	id := firstID
+	id := max(firstID, s.last+1) // never one of an office that is gone: its page would stay, and is not trusted any more
 	for _, o := range s.list {
 		id = max(id, o.ID+1)
 	}
+	s.last = id
 	_ = os.Remove(s.file(id)) // of somebody who left before
 	o := &office{ID: id, page: newPage()}
 	s.list = append(s.list, o)
@@ -224,6 +233,15 @@ func (s *offices) add(link string) {
 	})
 }
 
+// signOut keeps the office in the list, and lets somebody else sign in there.
+func (s *offices) signOut(id int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if o := s.find(id); o != nil {
+		o.page.send("signOut", nil)
+	}
+}
+
 func (s *offices) remove(id int) {
 	profile := ""
 	defer func() { s.forgetProfile(profile) }()
@@ -267,6 +285,7 @@ func (s *offices) load(o *office, p *page) {
 type report struct {
 	Name      *string `json:"name"`  // nil while the page does not know
 	Image     *string `json:"image"` // the same
+	Email     *string `json:"email"` // the same
 	Server    string  `json:"server"`
 	Connected bool    `json:"connected"`
 	Unread    int     `json:"unread"`
@@ -284,6 +303,9 @@ func (s *offices) report(o *office, r report) {
 		}
 		if r.Image != nil && isPicture(*r.Image) {
 			o.Image = *r.Image
+		}
+		if r.Email != nil && len(*r.Email) < 300 {
+			o.Email = *r.Email
 		}
 		o.connected, o.unread = r.Connected, r.Unread
 	})

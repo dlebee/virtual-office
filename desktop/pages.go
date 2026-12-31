@@ -140,7 +140,7 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case isCall:
 		if !s.isPageOf(o, r.Header.Get("X-Office")) {
-			http.Error(w, "not allowed", http.StatusForbidden)
+			http.Error(w, "this page is from before; restart the app", http.StatusForbidden)
 			return
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 5<<20))
@@ -212,7 +212,7 @@ func (s *site) start(w http.ResponseWriter, o *office) {
 		stored.WriteString("{}")
 	}
 	nonce := rand.Text()
-	script := strings.NewReplacer("OFFICE_ID", strconv.Itoa(id), "OFFICE_KEY", next.key, "STORED", stored.String(), "IN_BROWSER", strconv.FormatBool(inBrowser), "PAGE_ADDRESS", pageAddress, "APP_VERSION", strconv.Quote(version)).Replace(pageScript)
+	script := strings.NewReplacer("OFFICE_ID", strconv.Itoa(id), "OFFICE_KEY", next.key, "STORED", stored.String(), "IN_BROWSER", strconv.FormatBool(inBrowser), "PAGE_ADDRESS", pageAddress, "APP_VERSION", strconv.Quote(versionName())).Replace(pageScript)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = strings.NewReplacer(
 		"'nonce-NONCE'", "'nonce-"+nonce+"'"+evalInRail,
@@ -225,6 +225,9 @@ func (s *site) railCall(ctx context.Context, what string, body []byte) (any, err
 		if done, err := s.browserCall(what, body); done || err != nil {
 			return nil, err
 		}
+	}
+	if what == "devices" {
+		return nil, s.setDevices(body)
 	}
 	var id int
 	if err := json.Unmarshal(body, &id); err != nil {
@@ -239,6 +242,8 @@ func (s *site) railCall(ctx context.Context, what string, body []byte) (any, err
 		s.show(id)
 	case "sideBySide":
 		s.sideBySide(id != 0)
+	case "signOut":
+		s.signOut(id)
 	case "remove":
 		s.remove(id)
 	default:
@@ -294,6 +299,8 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 		s.show(o.ID)
 	case "touched":
 		s.touch(o)
+	case "devices":
+		return nil, s.setDevices(body)
 	case "startCall":
 		return s.startCall(o), nil
 	case "callEnded":

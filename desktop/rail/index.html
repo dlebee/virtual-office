@@ -21,12 +21,24 @@
     <dialog id="settings" aria-label="Settings">
       <header><h1>Settings</h1><button id="close" aria-label="Close settings" title="Close">×</button></header>
       <div role="tablist">
-        <button role="tab" id="tab-offices" aria-controls="panel-offices">Offices</button>
+        <button role="tab" id="tab-devices" aria-controls="panel-devices">Sound &amp; video</button>
+        <button role="tab" id="tab-offices" aria-controls="panel-offices">Connected offices</button>
         <button role="tab" id="tab-about" aria-controls="panel-about">About</button>
+      </div>
+      <div role="tabpanel" id="panel-devices" aria-labelledby="tab-devices">
+        <label for="audioinput">Microphone</label><select id="audioinput"></select>
+        <label for="audiooutput">Speaker</label><select id="audiooutput"></select>
+        <label for="videoinput">Camera</label><select id="videoinput"></select>
+        <label for="volume">Volume of others</label>
+        <div class="slider"><input type="range" id="volume" min="0" max="100" step="5" /><output for="volume" id="loud"></output></div>
+        <div id="trial" hidden><video id="mirror" muted playsinline></video><meter id="level" min="0" max="1" aria-label="How loud your microphone is"></meter></div>
+        <div class="answers"><button id="try"></button><button id="beep">Play a sound</button></div>
+        <small id="hint" role="status"></small>
       </div>
       <div role="tabpanel" id="panel-offices" aria-labelledby="tab-offices"></div>
       <div role="tabpanel" id="panel-about" aria-labelledby="tab-about"><b>3D Virtual Office</b><small id="version"></small></div>
     </dialog>
     <script src="rail.js"></script>
+    <script src="devices.js"></script>
   </body>
 </html>

@@ -117,3 +117,50 @@ func TestEveryOfficeHasItsOwnGoogle(t *testing.T) {
 		t.Error("those of other offices should be gone:", gone)
 	}
 }
+
+func TestDevices(t *testing.T) {
+	folder := t.TempDir()
+	s, err := openOffices(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.devices.Volume != 100 {
+		t.Errorf("it starts at %d%%", s.devices.Volume)
+	}
+	for _, good := range []string{`{"picked":{"audioinput":"Headset"}}`, `{"volume":40}`, `{"known":{"videoinput":["Camera"]}}`, `{"picked":{"videoinput":""}}`} {
+		if err := s.setDevices([]byte(good)); err != nil {
+			t.Errorf("%s: %v", good, err)
+		}
+	}
+	for _, bad := range []string{`{"volume":101}`, `{"volume":-1}`, `{"picked":{"keyboard":"x"}}`, `{"known":{"keyboard":[]}}`, `no`} {
+		if s.setDevices([]byte(bad)) == nil {
+			t.Errorf("%s was fine", bad)
+		}
+	}
+	want := `{"picked":{"audioinput":"Headset","videoinput":""},"known":{"videoinput":["Camera"]},"volume":40}`
+	if got := s.list[0].page.last["devices"]; got != want {
+		t.Errorf("an office heard %s", got)
+	}
+	again, err := openOffices(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.devices.Volume != 40 || again.devices.Picked["audioinput"] != "Headset" {
+		t.Errorf("after a restart: %+v", again.devices)
+	}
+}
+
+// A page of an office that is gone must not be taken for the one of the next office.
+func TestLeavingTheLast(t *testing.T) {
+	s, err := openOffices(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		before := s.list[0].ID
+		s.remove(before)
+		if len(s.list) != 1 || s.active != s.list[0] || s.list[0].ID == before {
+			t.Fatalf("after leaving %d there is %+v", before, s.list[0])
+		}
+	}
+}

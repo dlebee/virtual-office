@@ -28,6 +28,9 @@ export type Walker = {
 export type Sign = { text: string; free: boolean }
 
 const WALK = 11 // units per second, by themselves
+const ZOOM = 0.0018 // of a pixel of scrolling: a step of a mouse wheel is 20%
+const MOST_PIXELS = 5_000_000
+const GLIDE = 16 // how fast the zoom gets there
 const DRIVE = 8 // with the keys
 const RUN = 1.8 // times as fast
 // Bunny hopping: who jumps again right when they land gets faster every time. On the ground it wears off.
@@ -161,7 +164,6 @@ export class Scene {
   constructor(host: HTMLElement, picked: (place: string) => void) {
     this.host = host
     this.picked = picked
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.shadowMap.enabled = true
     this.scene.background = new THREE.Color(0xf3ecdc)
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb09a72, 2), this.building, this.furniture, this.desks.group, this.grounds, this.signs, this.mark)
@@ -176,7 +178,8 @@ export class Scene {
     host.append(this.renderer.domElement)
     // Before the controls hear of it.
     this.renderer.domElement.addEventListener('wheel', (e) => {
-      if (this.scrolled?.(e, this.controls.getDistance() > this.controls.maxDistance - 1)) e.stopImmediatePropagation()
+      e.stopImmediatePropagation() // the controls would jump, a little at a time
+      if (!this.scrolled?.(e, this.controls.getDistance() > this.controls.maxDistance - 1)) this.zoom(e)
     }, { passive: false, capture: true })
     this.controls = new OrbitControls(this.camera, this.renderer.domElement)
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
@@ -267,6 +270,31 @@ export class Scene {
     dispose(this.scene)
     this.renderer.dispose()
     this.renderer.domElement.remove()
+  }
+
+  private far?: number // where the zoom is going
+
+  private zoom(e: WheelEvent) {
+    e.preventDefault()
+    this.following = ''
+    this.goal = this.focused = undefined
+    this.turning = false
+    const pixels = e.deltaY * [1, 16, 100][e.deltaMode] * (e.ctrlKey ? 5 : 1) // a pinch says ctrl, and little
+    const { minDistance, maxDistance } = this.controls
+    const from = this.far ?? this.controls.getDistance()
+    this.far = THREE.MathUtils.clamp(from * Math.exp(THREE.MathUtils.clamp(pixels, -240, 240) * ZOOM), minDistance, maxDistance)
+  }
+
+  /** Glides to where the zoom is going. */
+  private zoomStep(delta: number) {
+    if (this.far === undefined) return
+    if (this.goal) { this.far = undefined; return } // we go somewhere else
+    const { camera, controls } = this
+    const now = camera.position.distanceTo(controls.target)
+    const left = Math.log(this.far / now)
+    const done = Math.abs(left) < 0.001
+    camera.position.sub(controls.target).setLength(done ? this.far : now * Math.exp(left * (1 - Math.exp(-GLIDE * delta)))).add(controls.target)
+    if (done) this.far = undefined
   }
 
   private groundAt(e: PointerEvent) {
@@ -858,6 +886,7 @@ export class Scene {
   private resize() {
     const { clientWidth: w, clientHeight: h } = this.host
     if (!w || !h) return
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(MOST_PIXELS / (w * h))))) // a large window would be slow
     this.renderer.setSize(w, h)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
@@ -890,6 +919,8 @@ export class Scene {
       this.camera.position.setFromSpherical(now).add(this.controls.target)
       this.turning = Math.hypot(turn, tilt) > 0.002
     }
+    this.zoomStep(delta)
+    this.renderer.shadowMap.autoUpdate = this.far === undefined // they take a third of the time, and nobody sees it meanwhile
     this.controls.update()
     this.turnWords()
 

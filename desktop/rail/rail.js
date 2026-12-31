@@ -68,10 +68,17 @@ function inSettings(office) {
   if (office.id !== leaving) {
     const round = face(make('span', 'round'), office);
     const about = make('div', 'about');
-    about.append(make('b', '', name), make('small', '', [office.server, office.connected ? 'connected' : 'not connected'].filter(Boolean).join(' · ')));
+    about.append(make('b', '', name), make('small', '', [office.server, office.connected ? 'connected' : 'not connected'].filter(Boolean).join(' · ')),
+      make('small', 'account', office.email ? `Signed in as ${office.email}` : office.name ? 'Not signed in' : ''));
     const leave = button('Leave…', 'leave', () => { leaving = office.id; listOffices(); list.querySelector('.keep').focus(); });
     leave.setAttribute('aria-label', `Leave ${name}`);
-    item.append(round, about, leave);
+    item.append(round, about);
+    if (office.email) {
+      const out = button('Sign out', 'out', () => { window.rail.signOut(office.id); window.rail.show(office.id); settings.close(); });
+      out.setAttribute('aria-label', `Sign out of ${name}`);
+      item.append(out);
+    }
+    item.append(leave);
     return item;
   }
   item.classList.add('danger');
@@ -97,12 +104,13 @@ function choose(tab) {
     t.tabIndex = t === tab ? 0 : -1;
     document.getElementById(t.getAttribute('aria-controls')).hidden = t !== tab;
   }
+  dispatchEvent(new CustomEvent('tab', { detail: tab.id }));
 }
 tabs.forEach((tab, i) => {
   tab.onclick = () => choose(tab);
   tab.onkeydown = (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    const next = tabs[(i + 1) % tabs.length]; // there are two
+    const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
     choose(next);
     next.focus();
   };
@@ -166,6 +174,7 @@ window.rail.onOffices((offices) => {
   known = offices;
   document.getElementById('offices').replaceChildren(...offices.map(row));
   if (settings.open) listOffices();
+  dispatchEvent(new Event('offices'));
   showPages(offices);
 });
 window.rail.onReload((id) => { pages.get(id).page.src = addressOf(id); });
