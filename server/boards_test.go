@@ -41,6 +41,15 @@ func TestOfficeBoards(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	six := []string{"eastern", "central", "pacific", "belgium", "georgia", "korea"}
+	c.Boards[0].Tokens = six
+	if c.check() == nil {
+		t.Error("accepted six tokens for a board that is no clock")
+	}
+	c.Boards[0].Source = "world-clock"
+	if err = c.check(); err != nil {
+		t.Fatal(err)
+	}
 	c.Boards[0].Tokens = []string{"abc", "abc"}
 	if c.check() == nil {
 		t.Error("accepted duplicate token")

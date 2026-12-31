@@ -1,6 +1,6 @@
 {
-  "api": "clock/1",
+  "api": "drawing/1",
   "name": "World Clock",
-  "sha256": "05f75c4cea994884755caaf4f9b84e3b9d74ef4c9cf5e93a546ca92f7673731b",
+  "sha256": "ae00e880496b0a0a6573ae4ee409feff5cbb9090c03311a6db0db23b82374cf6",
   "requests": []
 }

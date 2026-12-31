@@ -60,7 +60,7 @@ export async function review(source: string, signal: AbortSignal): Promise<Packa
   const root = 'https://raw.githubusercontent.com/' + source.replace('@', '/') + '/'
   const manifest = ours[source] ?? json(await download(root + 'office.json', 4096, signal))
   const market = manifest.api === builtIn.api
-  if ((!market && !ours[source] && manifest.api !== 'board/1') || typeof manifest.name !== 'string' || !/^[\w .-]{1,32}$/.test(manifest.name)
+  if ((!market && !['board/1', 'drawing/1'].includes(manifest.api)) || typeof manifest.name !== 'string' || !/^[\w .-]{1,32}$/.test(manifest.name)
     || !Array.isArray(manifest.requests) || manifest.requests.length > 10 || !manifest.requests.every((p: string) => market ? builtIn.requests.includes(p) : allowedPattern(p))) {
     throw Error('Unsupported board or request pattern.')
   }
@@ -80,6 +80,11 @@ export async function render(pkg: Package, tokens: string[], signal: AbortSignal
   const input = url ? JSON.stringify(await broker(pkg, signal)(url)) : ''
   const text = await run<string>(pkg, { method: 'render', input }, signal)
   return text.split('\n').slice(0, 4).map(line => line.slice(0, 80))
+}
+
+/** What a plugin draws from what the office tells it. A tab is between the values, so none can be in them. */
+export function draw(pkg: Package, told: (string | number)[][], signal: AbortSignal) {
+  return run<string>(pkg, { input: told.map(line => line.map(v => String(v).replace(/[\t\n]/g, ' ')).join('\t')).join('\n') }, signal)
 }
 
 async function run<T>(pkg: Package, args: object, signal: AbortSignal): Promise<T> {

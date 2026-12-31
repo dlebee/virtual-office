@@ -44,3 +44,9 @@ test-linux: client-for-desktop
 test-desktop: client-for-desktop
 	TAGS=drive ARCHS=$$(go env GOARCH) desktop/package-mac.sh
 	cd desktop && go vet ./... && go test ./... && node test/boards.mjs && node test/desktop.mjs && node test/encryption.mjs && node test/google.mjs
+
+# The world clock is a plugin that draws itself. Any clang that knows wasm32 does, with wasm-ld.
+CLANG ?= /opt/homebrew/opt/llvm/bin/clang
+clock:
+	cd client/src/extensions && $(CLANG) --target=wasm32 -Oz -nostdlib -mbulk-memory -Wall -Wl,--no-entry,--import-memory,--strip-all,-z,stack-size=8192 clock.c -o clock.wasm
+	printf '{\n  "api": "drawing/1",\n  "name": "World Clock",\n  "sha256": "%s",\n  "requests": []\n}\n' $$(shasum -a 256 client/src/extensions/clock.wasm | cut -d" " -f1) > client/src/extensions/clock.json

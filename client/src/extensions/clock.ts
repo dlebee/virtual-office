@@ -1,14 +1,15 @@
-import { calculate, type Package } from './host'
-
 /** The places that a clock board can show. The browser knows when their summer time begins. */
 const zones: Record<string, [name: string, zone: string]> = {
   eastern: ['Eastern', 'America/New_York'],
   central: ['Central', 'America/Chicago'],
   mountain: ['Mountain', 'America/Denver'],
   pacific: ['Pacific', 'America/Los_Angeles'],
+  belgium: ['Belgium', 'Europe/Brussels'],
+  georgia: ['Georgia', 'Asia/Tbilisi'],
+  korea: ['South Korea', 'Asia/Seoul'],
   utc: ['UTC', 'UTC'],
 }
-export type Clock = { id: string; name: string; time: string; day: string; minute?: number; local?: boolean }
+export type Clock = { id: string; name: string; time: string; day: string; minute: number; local: boolean }
 
 /** The time zone of this computer. */
 const here = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -31,19 +32,16 @@ function ahead(timeZone: string, now: Date) {
 }
 
 /** The clocks of the board, then the ones that somebody added for themselves, and the time here if none of them has it. */
-export async function clocks(pkg: Package, ids: string[], mine: string[], signal: AbortSignal): Promise<Clock[]> {
+export function clocks(ids: string[], mine: string[]): Clock[] {
   const now = new Date()
-  const shown: { id: string; name: string; zone?: string; ahead: number; local?: boolean }[] = []
-  for (const id of [...ids, ...mine]) {
-    const [name, zone] = zones[id] ?? [cityOf(id), id]
-    try { shown.push({ id, name, zone, ahead: ahead(zone, now) }) } catch { shown.push({ id, name: id, ahead: 0 }) } // no such time zone
-  }
+  const utc = Math.floor(now.getTime() / 60_000)
   const local = ahead(here, now)
-  if (!shown.some((c) => c.zone && c.ahead === local)) shown.push({ id: here, name: cityOf(here), zone: here, ahead: local, local: true })
-  const minutes = await calculate(pkg, shown.map((c) => [Math.floor(now.getTime() / 60_000), c.ahead]), signal)
-  return shown.map(({ id, name, zone, local }, i) => {
-    if (!zone) return { id, name, time: 'Unknown', day: `Use ${Object.keys(zones).join(', ')}` }
-    const minute = minutes[i]
+  const shown = [...ids.map((id) => [id, ...(zones[id] ?? [id, id])]), ...mine.map((zone) => [zone, cityOf(zone), zone])].flatMap(([id, name, zone]) => {
+    try { return [{ id, name, zone, ahead: ahead(zone, now), local: false }] } catch { return [] } // no such time zone
+  })
+  if (!shown.some((c) => c.ahead === local)) shown.push({ id: here, name: cityOf(here), zone: here, ahead: local, local: true })
+  return shown.map(({ id, name, zone, ahead, local }) => {
+    const minute = (((utc + ahead) % 1440) + 1440) % 1440
     const hour = Math.floor(minute / 60)
     return {
       id, name, minute, local, time: `${hour % 12 || 12}:${String(minute % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`,

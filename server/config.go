@@ -150,8 +150,12 @@ func (c *Config) check() error {
 		default:
 			bad("boards[%d]: choose square-nw, square-ne, square-sw or square-se", i)
 		}
-		if len(board.Tokens) < 1 || len(board.Tokens) > 4 {
-			bad("boards[%d]: choose one to four tokens", i)
+		most := 4
+		if board.Source == "world-clock" {
+			most = 8
+		}
+		if len(board.Tokens) < 1 || len(board.Tokens) > most {
+			bad("boards[%d]: choose one to %d tokens", i, most)
 		}
 		tokens := map[string]bool{}
 		for _, token := range board.Tokens {

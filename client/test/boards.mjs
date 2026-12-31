@@ -165,4 +165,14 @@ await finish(async () => {
     await click('Uninstall')
     requests = ['https://example.org/office/*']
   }
+  // A plugin of others that draws itself.
+  await page.route('https://raw.githubusercontent.com/org/clock/v1/*', route => route.fulfill({ body: readFileSync('src/extensions/clock.' + (route.request().url().endsWith('.wasm') ? 'wasm' : 'json')) }))
+  await page.getByLabel('GitHub source').fill('org/clock@v1')
+  await click('Review from GitHub')
+  await page.getByText('It draws itself in the office and asks nothing from the internet.').waitFor()
+  await click('Approve and place')
+  await page.mouse.move(485, 445)
+  await page.waitForFunction(() => window.office.scene.placing?.board.visible)
+  await page.mouse.click(485, 445)
+  await page.waitForFunction(() => [...window.office.scene.boards].filter(b => b.getObjectByName('display')?.children.length > 5).length === 2)
 })
