@@ -133,6 +133,8 @@ export class Scene {
   private planned = -Infinity
   private heading = false // to where they clicked
   private readonly mark = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.46, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xe0a93b, transparent: true, depthWrite: false }))
+  /** Hears of scrolling on the map first. If it says true, the map stays as it is. */
+  scrolled?: (e: WheelEvent, farthest: boolean) => boolean
   /** While something covers the view: nothing is drawn, and the keys do not walk. */
   covered = false
   private readonly sun = new THREE.DirectionalLight(0xfff2d8, 2)
@@ -156,6 +158,10 @@ export class Scene {
     this.scene.add(sun, sun.target)
 
     host.append(this.renderer.domElement)
+    // Before the controls hear of it.
+    this.renderer.domElement.addEventListener('wheel', (e) => {
+      if (this.scrolled?.(e, this.controls.getDistance() > this.controls.maxDistance - 1)) e.stopImmediatePropagation()
+    }, { passive: false, capture: true })
     this.controls = new OrbitControls(this.camera, this.renderer.domElement)
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
     this.controls.screenSpacePanning = false

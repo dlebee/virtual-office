@@ -49,32 +49,55 @@ function ask(id, name) {
   dialog.showModal();
 }
 
-// Every office is a page of its own that keeps running behind the others.
+// Every office is a page of its own that keeps running behind the others. It never moves in the document, or it starts again.
 const pages = new Map();
+const main = document.getElementById('pages');
+const together = document.getElementById('together');
 const { addressOf } = window.rail;
+function newPane(id) {
+  const pane = make('section', '');
+  const title = make('button', 'title');
+  title.onclick = () => window.rail.show(id);
+  const page = document.createElement('iframe');
+  page.allow = 'camera; microphone; autoplay; speaker-selection; clipboard-write; fullscreen';
+  page.src = addressOf(id);
+  pane.append(title, page);
+  main.append(pane);
+  return { pane, title, page };
+}
+
+let before = '';
 function showPages(offices) {
-  for (const { id, active } of offices) {
-    let page = pages.get(id);
-    if (!page) {
-      page = document.createElement('iframe');
-      page.allow = 'camera; microphone; autoplay; speaker-selection; clipboard-write; fullscreen';
-      page.src = addressOf(id);
-      pages.set(id, page);
-      document.getElementById('pages').append(page);
-    }
-    if (active && page.className !== 'active') setTimeout(() => page.focus());
-    page.className = active ? 'active' : '';
+  const sideBySide = offices.some((o) => o.shown && !o.active);
+  main.className = sideBySide ? 'together' : '';
+  together.hidden = offices.filter((o) => o.name).length < 2;
+  together.setAttribute('aria-pressed', String(sideBySide));
+  for (const { id, name, active, shown, inCall, connected } of offices) {
+    if (!pages.has(id)) pages.set(id, newPane(id));
+    const { pane, title } = pages.get(id);
+    pane.className = `${shown ? 'shown' : ''} ${active ? 'active' : ''}`;
+    title.textContent = name + (connected ? '' : ' (not connected)');
+    title.title = `Only ${name}`;
+    if (inCall) title.append(make('span', 'live', 'LIVE'));
   }
-  for (const [id, page] of pages) {
+  for (const [id, { pane }] of pages) {
     if (offices.some((o) => o.id === id)) continue;
-    page.remove();
+    pane.remove();
     pages.delete(id);
   }
+  const active = offices.find((o) => o.active);
+  const now = `${active.id} ${sideBySide}`;
+  if (now === before) return;
+  before = now;
+  const { pane, page } = pages.get(active.id);
+  if (sideBySide) pane.scrollIntoView({ inline: 'nearest' });
+  setTimeout(() => page.focus());
 }
 
 window.rail.onOffices((offices) => {
   document.getElementById('offices').replaceChildren(...offices.map(row));
   showPages(offices);
 });
-window.rail.onReload((id) => { pages.get(id).src = addressOf(id); });
+window.rail.onReload((id) => { pages.get(id).page.src = addressOf(id); });
 document.getElementById('add').onclick = () => window.rail.add();
+together.onclick = () => window.rail.sideBySide(together.getAttribute('aria-pressed') !== 'true');

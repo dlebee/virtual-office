@@ -37,8 +37,9 @@ type computer struct {
 }
 
 type here struct {
-	Shown   bool `json:"shown"`
-	Looking bool `json:"looking"`
+	Shown      bool `json:"shown"`
+	Looking    bool `json:"looking"`
+	SideBySide bool `json:"sideBySide"`
 }
 
 type offices struct {
@@ -50,6 +51,7 @@ type offices struct {
 	mu       sync.Mutex
 	list     []*office
 	active   *office
+	together bool // all offices where somebody is signed in are next to each other
 	rail     *page
 	focused  bool
 	computer computer
@@ -113,12 +115,15 @@ func (s *offices) tell() {
 		Unread    int    `json:"unread"`
 		InCall    bool   `json:"inCall"`
 		Active    bool   `json:"active"`
+		Shown     bool   `json:"shown"`
 	}
+	s.together = s.together && s.active.Name != "" && s.several()
 	rows := []row{}
 	keep := saved{Active: s.active.ID, Offices: []*office{}}
 	for _, o := range s.list {
-		rows = append(rows, row{o.ID, o.Name, o.Server, o.connected, o.unread, o.inCall, o == s.active})
-		o.page.set("here", here{o == s.active, o == s.active && s.focused})
+		shown := o == s.active || s.together && o.Name != ""
+		rows = append(rows, row{o.ID, o.Name, o.Server, o.connected, o.unread, o.inCall, o == s.active, shown})
+		o.page.set("here", here{shown, o == s.active && s.focused, shown && s.together})
 		o.page.set("idle", s.computer)
 		if o.Name != "" {
 			keep.Offices = append(keep.Offices, o)
@@ -153,9 +158,40 @@ func (s *offices) newOffice() *office {
 	return o
 }
 
+// several says whether there is anything to put next to each other.
+func (s *offices) several() bool {
+	n := 0
+	for _, o := range s.list {
+		if o.Name != "" {
+			n++
+		}
+	}
+	return n > 1
+}
+
+// show lets an office fill the window.
 func (s *offices) show(id int) {
 	s.update(func() {
 		if o := s.find(id); o != nil {
+			s.active, s.together = o, false
+		}
+	})
+}
+
+// sideBySide shows the offices next to each other, or only the active one. Nobody is signed in at a new page, so it gives way.
+func (s *offices) sideBySide(on bool) {
+	s.update(func() {
+		s.together = on
+		if i := slices.IndexFunc(s.list, func(o *office) bool { return o.Name != "" }); on && s.active.Name == "" && s.several() {
+			s.active = s.list[i]
+		}
+	})
+}
+
+// touch is for a click in an office next to others.
+func (s *offices) touch(o *office) {
+	s.update(func() {
+		if s.together && s.find(o.ID) == o && o.Name != "" {
 			s.active = o
 		}
 	})
@@ -164,6 +200,7 @@ func (s *offices) show(id int) {
 // add shows a page where nobody signed in yet, with an invitation if there is one. One such page is enough.
 func (s *offices) add(link string) {
 	s.update(func() {
+		s.together = false
 		i := slices.IndexFunc(s.list, func(o *office) bool { return o.Name == "" })
 		if i >= 0 {
 			s.active = s.list[i]
@@ -318,7 +355,7 @@ func (s *offices) send(what string, value any) {
 func (s *offices) open(id int, channel string) {
 	s.update(func() {
 		if o := s.find(id); o != nil {
-			s.active = o
+			s.active, s.together = o, false
 			o.page.send("open", channel)
 		}
 	})

@@ -233,6 +233,8 @@ func (s *site) railCall(ctx context.Context, what string, body []byte) (any, err
 		s.add("")
 	case "show":
 		s.show(id)
+	case "sideBySide":
+		s.sideBySide(id != 0)
 	case "remove":
 		s.remove(id)
 	default:
@@ -262,7 +264,7 @@ func (s *site) browserCall(what string, body []byte) (done bool, err error) {
 		if err = json.Unmarshal(body, &number); err == nil {
 			s.update(func() {
 				if number >= 1 && number <= len(s.list) {
-					s.active = s.list[number-1]
+					s.active, s.together = s.list[number-1], false
 				}
 			})
 		}
@@ -280,6 +282,12 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 	switch what {
 	case "next":
 		return s.pageOf(o).next(ctx), nil
+	case "farther":
+		s.sideBySide(true)
+	case "closer":
+		s.show(o.ID)
+	case "touched":
+		s.touch(o)
 	case "startCall":
 		return s.startCall(o), nil
 	case "callEnded":

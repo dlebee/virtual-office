@@ -43,6 +43,10 @@ when everyone leaves.
 notifications, but only one at a time has the camera and the microphone. Cmd+1 to Cmd+9 (Ctrl elsewhere) change
 between them. On a Mac, closing the window ends your call, and messages still arrive.
 
+Scroll out on the map as far as it goes, pause, and scroll out once more to see the offices next to each other. Scroll in on
+one, or click its name, to go back to only that one. The button with two panes in the bar does the same. A click in an
+office gives it the keys. Swipe sideways if they do not all fit.
+
 **Looking.** Drag to move the map and scroll to get closer. Z and X turn it, V looks from above or from low; or drag with Shift.
 The buttons at the right do the same.
 

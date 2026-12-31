@@ -43,10 +43,20 @@ export type Shell = {
    */
   signInWithGoogle?(ask: { nonce: string; client: string }): Promise<{ code: string; verifier: string; redirect: string }>
 
+  /** Optional: the map is at its farthest and somebody scrolls on. Show the offices next to each other, if there are several. */
+  farther?(): void
+  /** Optional: somebody scrolls in on this office while they are next to each other. It fills the window again. */
+  closer?(): void
+  /** Optional: somebody clicks in this office while they are next to each other. It gets the keys. */
+  touched?(): void
+
   // And these take a function, once, which the shell calls:
 
-  /** `shown`: this office is in front. `looking`: and the window has the focus. Call it at once, and on every change. */
-  onHere(act: (here: { shown: boolean; looking: boolean }) => void): void
+  /**
+   * `shown`: this office is on the screen. `looking`: and it is the one in use, in a window that has the focus.
+   * `sideBySide`: the others are on the screen, too. Call it at once, and on every change.
+   */
+  onHere(act: (here: { shown: boolean; looking: boolean; sideBySide?: boolean }) => void): void
   /** Somebody clicked a notification. Bring the window and this office to the front, then pass on its `channel`. */
   onOpen(act: (channel: string) => void): void
   /** Leave the call. `because` ends the sentence "You left the meeting: …". The client answers with `callEnded`. */
