@@ -3,18 +3,16 @@
 ```sh
 git tag client/0.2.0 && git push origin client/0.2.0     # the apps
 git tag server/0.2.0 && git push origin server/0.2.0     # the server
-git tag livekit/1.14.1 && git push origin livekit/1.14.1
 ```
 
 The tag must be on `main`. `.github/workflows/release.yml` then tests, builds, signs and publishes. Each prefix is its
-own release, so the apps, the server and LiveKit can move at different versions:
+own release, so the apps and the server can move at different versions:
 
 - `client/*`: macOS, one DMG for Apple and Intel Macs. It and the app inside are signed and notarized. macOS 14 or later.
   Windows, an MSI for x64 and one for arm64, signed. If WebView2 is missing, the installer gets it from Microsoft.
   Linux, a `.deb` for amd64 and one for arm64, not signed. Ubuntu 22.04 or later, Debian 12 or later. The window is
   one of an installed Chrome or Chromium.
-- `server/*`: the server for Linux, amd64 and arm64, with the LiveKit in `packaging/livekit.env`.
-- `livekit/*`: LiveKit for Linux, amd64 and arm64. The version is LiveKit's own, such as `1.14.1`.
+- `server/*`: the server for Linux, amd64 and arm64. LiveKit is not in it: it has its own [releases](https://github.com/livekit/livekit/releases) and image.
 
 Every release also has `SHA256SUMS.txt`.
 
@@ -28,7 +26,7 @@ All names of the app are in `app.env`. The icons are
 
 **1. Repository.** Set `REPO` in `app.env`. In the repository's settings:
 
-- Rules > Rulesets: a tag ruleset for `client/*`, `server/*` and `livekit/*`, so only you can create, change or
+- Rules > Rulesets: a tag ruleset for `client/*` and `server/*`, so only you can create, change or
   delete those tags, and one that protects `main`.
 - Actions > General: "Require approval for all external contributors", and "Require actions to be pinned to a
   full-length commit SHA".

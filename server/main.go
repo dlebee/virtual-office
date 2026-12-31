@@ -221,7 +221,7 @@ func startMedia(ctx context.Context, port int, key, secret string) (<-chan error
 	child.Cancel = func() error { return child.Process.Signal(syscall.SIGTERM) }
 	child.WaitDelay = 3 * time.Second
 	if err := child.Start(); err != nil {
-		return nil, fmt.Errorf("cannot start the video server: %w", err)
+		return nil, fmt.Errorf("cannot start LiveKit, for the calls: %w. Install it from https://github.com/livekit/livekit/releases, or see OFFICE_LIVEKITS", err)
 	}
 	ended := make(chan error, 1)
 	go func() { ended <- fmt.Errorf("the video server stopped: %v", child.Wait()) }()

@@ -1,6 +1,6 @@
 # More LiveKit servers for an office, next to the one in its own VM: livekit-0, livekit-1, and so on, each on another host.
 # The office passes on how calls are set up, so only it reaches port 7880. Sound and pictures go straight to each server.
-# livekit.sh puts this there. The version is the same as in packaging/livekit.env.
+# livekit.sh puts this there. The version is the same as in setup.sh.
 apiVersion: kevaso/v1
 kind: EgressPolicy
 metadata: { name: livekit, namespace: office }

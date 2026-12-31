@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs before every job of this runner, before any step. A pull request brings its own workflow files, so
 # the workflow can't be trusted to keep others out: only the release workflow on a client/* tag may use this
-# Mac. Server and LiveKit tags do not. Only the owner should be able to push those tags.
+# Mac. Server tags do not. Only the owner should be able to push those tags.
 # Root owns this file. A failed check alone isn't enough, as steps with "if: always()" would still
 # run, so the whole runner is killed. launchd starts it again.
 # add.sh fills in the repository.
