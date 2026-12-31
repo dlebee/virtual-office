@@ -4,7 +4,7 @@ import { looksOf } from './avatars'
 import { directChannel, show, shown, unread, unreadCount } from './chat'
 import { ChatPanel } from './chat-panel'
 import { DeviceMenu, IconButton, Popup } from './controls'
-import { onScreen } from './desktop'
+import { onScreen, sideBySide } from './desktop'
 import type { Kind } from './devices'
 import { profile, saveProfile } from './door'
 import { Face, LookPicker } from './face'
@@ -15,6 +15,7 @@ import { areaName, fromOffset, layOut, type Plan, sizeName, spotName, standing }
 import { JUMP, keys, watchReactions } from './reactions'
 import { Scene, type Sign } from './scene'
 import type { Session } from './server'
+import { scrolled } from './side-by-side'
 import { type Action, ReactionWheel, Wheel } from './wheel'
 import { areaOf, type Config, type ExtraSpot, type Person } from './types'
 
@@ -145,6 +146,7 @@ export function OfficeView({ session }: { session: Session }) {
       if (kind !== 'person') go(place)
       else if (id !== me.value) setChosen(id)
     })
+    made.scrolled = scrolled
     setScene(made)
     return () => made.end()
   }, [])
@@ -195,6 +197,12 @@ export function OfficeView({ session }: { session: Session }) {
   useEffect(() => { if (ghostNow) notice.value = '' }, [ghostNow]) // they answered
   useEffect(() => { if (mine) scene?.follow(mine.id, spotNow) }, [scene, spotNow, mine?.id, mine?.desk])
   useEffect(() => { if (scene) scene.covered = inGrid || !onScreen.value }, [scene, inGrid, onScreen.value])
+  const wasSideBySide = useRef(false)
+  useEffect(() => {
+    if (sideBySide.value) scene?.focus() // the whole map
+    else if (wasSideBySide.current && !onScreen.value && mine) scene?.follow(mine.id, spotNow) // back to us, for when this office shows again
+    wasSideBySide.current = sideBySide.value
+  }, [scene, sideBySide.value])
 
   useEffect(() => {
     if (!scene) return

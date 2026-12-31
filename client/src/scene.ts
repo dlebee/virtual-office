@@ -129,6 +129,8 @@ export class Scene {
   private settled = true // told where the keys took us in the end
   private report = ''
   private planned = -Infinity
+  /** Hears of scrolling on the map first. If it says true, the map stays as it is. */
+  scrolled?: (e: WheelEvent, farthest: boolean) => boolean
   /** While something covers the view: nothing is drawn, and the keys do not walk. */
   covered = false
   private readonly sun = new THREE.DirectionalLight(0xfff2d8, 2)
@@ -150,6 +152,10 @@ export class Scene {
     this.scene.add(sun, sun.target)
 
     host.append(this.renderer.domElement)
+    // Before the controls hear of it.
+    this.renderer.domElement.addEventListener('wheel', (e) => {
+      if (this.scrolled?.(e, this.controls.getDistance() > this.controls.maxDistance - 1)) e.stopImmediatePropagation()
+    }, { passive: false, capture: true })
     this.controls = new OrbitControls(this.camera, this.renderer.domElement)
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
     this.controls.screenSpacePanning = false

@@ -50,6 +50,7 @@
       addressOf: (id) => 'PAGE_ADDRESS'.replace('ID', id),
       onOffices: on('offices'), onReload: on('reload'),
       show: (id) => void call('show', id), remove: (id) => void call('remove', id), add: () => void call('add'),
+      sideBySide: (on) => void call('sideBySide', Number(on)),
     };
     return;
   }
@@ -74,6 +75,7 @@
     startCall: () => call('startCall'),
     callEnded: () => void call('callEnded'),
     signInWithGoogle: (ask) => call('signInWithGoogle', ask),
+    farther: () => void call('farther'), closer: () => void call('closer'), touched: () => void call('touched'),
     onHere: on('here'), onIdle: on('idle'), onOpen: on('open'), onEndCall: on('endCall'), onJoin: on('join'),
   };
 })();

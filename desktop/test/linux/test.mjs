@@ -1,57 +1,11 @@
-// Ana and Ben are two people on this computer, each with the app in a real Chromium.
+// Ana and Ben are two people on this computer.
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { chromium } from 'playwright-core'
+import { as, openOffice, start, step, test, until, wait, walkIn } from './setup.mjs'
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-async function until(what, check, timeout = 40000) {
-  for (const end = Date.now() + timeout; ; await wait(200)) {
-    const value = await check()
-    if (value) return value
-    assert.ok(Date.now() < end, `never happened: ${what}`)
-  }
-}
-const step = (text) => console.log(`ok  ${text}`)
-const say = (name, stream) => stream.on('data', (data) => { if (process.env.DEBUG) process.stderr.write(`${name}: ${data}`) })
-
-mkdirSync('/srv/office')
-copyFileSync('/office/office.yaml', '/srv/office/office.yaml')
-execFileSync('/office/server', ['password'], { cwd: '/srv/office', input: 'the office password\n', stdio: ['pipe', 'ignore', 'inherit'] })
-const server = spawn('/office/server', { cwd: '/srv/office', env: { ...process.env, OFFICE_ADDR: '127.0.0.1:8090' } })
-say('server', server.stderr)
-await until('the office opens', () => fetch('http://127.0.0.1:8090/api/door').then((r) => r.ok, () => false))
-
-// The app finds this one first. It only adds what a container and a test need, and does not answer for the person.
-writeFileSync('/usr/local/bin/google-chrome-stable', `#!/bin/sh
-exec chromium "$@" --no-sandbox --mute-audio --use-fake-device-for-media-stream --remote-debugging-port=$CDP
-`)
-chmodSync('/usr/local/bin/google-chrome-stable', 0o755)
-
-async function start(name, port, ...args) {
-  const child = spawn('su', [name, '-c', `cd ~ && CDP=${port} exec dbus-run-session -- xvfb-run -a -s '-screen 0 1500x900x24' /office/app ${args.map((a) => `'${a}'`).join(' ')}`])
-  say(name, child.stderr)
-  const browser = await until(`${name}'s window opens`, () => chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null))
-  const page = await until('its page', () => browser.contexts()[0].pages().find((p) => p.url().startsWith('http://office.localhost')))
-  const frames = () => page.frames().filter((f) => f !== page.mainFrame())
-  await until('an office', () => frames().length)
-  const app = { name, child, browser, page, frames, rail: () => page.locator('.office').evaluateAll((all) => all.map((o) => ({ name: o.dataset.office, active: o.classList.contains('active'), connected: !!o.querySelector('.dot'), unread: Number(o.querySelector('.badge')?.textContent ?? 0) }))) }
-  return app
-}
-async function walkIn(app, frame, name) {
-  await frame.locator('[name=server]').fill('127.0.0.1:8090')
-  await frame.locator('[name=password]').fill('the office password')
-  await frame.getByRole('button', { name: 'Continue' }).click()
-  await frame.locator('[name=name]').fill(name)
-  await frame.getByRole('button', { name: 'Walk in' }).click()
-  await until(`${name} is in`, async () => (await app.rail()).some((o) => o.connected))
-}
-const as = (name, command) => execFileSync('su', [name, '-c', command], { encoding: 'utf8' })
-
-let ana
-setTimeout(() => { console.error('took too long'); process.exit(1) }, 240_000).unref()
-try {
-  ana = await start('ana', 9301)
+await test(240, async (apps) => {
+  await openOffice('Office', 8090)
+  let ana = await start('ana', 9301)
+  apps.push(ana)
   const ben = await start('ben', 9302)
   const [anaIn, benIn] = [ana.frames()[0], ben.frames()[0]]
   await walkIn(ana, anaIn, 'Ana')
@@ -115,6 +69,7 @@ try {
   await until('the app ends', () => ana.child.exitCode !== null || ana.child.signalCode)
   assert.equal(as('ana', 'pgrep -u ana chromium || true'), '')
   ana = await start('ana', 9303, link)
+  apps.push(ana)
   await until('Ana is back without signing in', async () => (await ana.rail())[0].connected)
   await ana.frames()[1].locator('[name=code]').waitFor()
   assert.match(as('ana', 'stat -c %a ~/.config/Office/20001.json'), /^600/)
@@ -123,10 +78,4 @@ try {
   await ana.page.close()
   await until('closing the window ends the app', () => ana.child.exitCode !== null)
   step('closing the window ends the app')
-  console.log('PASS')
-  process.exit(0)
-} catch (error) {
-  console.error(error)
-  for (const f of ana?.page.frames() ?? []) console.error(f.url().replace(/ticket=.*/, ''), await f.evaluate(() => [document.readyState, document.body.innerText.slice(0, 300)]).catch(String))
-  process.exit(1)
-}
+})

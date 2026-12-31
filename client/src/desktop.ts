@@ -32,4 +32,8 @@ export const onScreen = signal(true)
 /** Whether somebody can be expected to see what happens here. */
 export const looking = signal(true)
 
-desktop.onHere((here) => { onScreen.value = here.shown; looking.value = here.looking })
+/** The offices are next to each other, and this is one of them. */
+export const sideBySide = signal(false)
+
+desktop.onHere((here) => { onScreen.value = here.shown; looking.value = here.looking; sideBySide.value = !!here.sideBySide })
+window.addEventListener('pointerdown', () => { if (sideBySide.value && !looking.value) desktop.touched?.() }, true)
