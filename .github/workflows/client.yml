@@ -1,21 +1,19 @@
-name: release
+name: client
 
-# Pushing a tag builds, signs if needed, and publishes. Nothing else releases.
-#   client/0.2.0     the apps: macOS DMG, Windows MSI, Linux .deb
-#   server/0.2.0     the server for Linux
-# LiveKit is not ours: it has its own releases and images.
-# A suffix such as -rc.1 makes a pre-release. App pre-releases may be unsigned: signing steps skip themselves until
-# their secrets and variables exist. A real app release without them stops. How to set it up: packaging/RELEASE.md
+# The apps: macOS DMG, Windows MSI, Linux .deb. The server has its own pipeline, server.yml.
+# Pushing a tag such as client/0.2.0 builds, signs if needed, and publishes. Nothing else releases.
+# A suffix such as -rc.1 makes a pre-release, which may be unsigned: signing steps skip themselves until their secrets
+# and variables exist. A real release without them stops. How to set it up: packaging/RELEASE.md
 on:
   push:
-    tags: ['client/*', 'server/*']
+    tags: ['client/*']
 
 # Read-only by default; only the Windows job can mint an Azure OIDC token and only publish can write.
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -23,7 +21,6 @@ jobs:
     name: Check tag
     runs-on: ubuntu-latest
     outputs:
-      kind: ${{ steps.v.outputs.kind }}
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
       name: ${{ steps.v.outputs.name }}
@@ -34,26 +31,19 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          if [[ "$TAG" =~ ^client/([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
-            kind=app; version="${BASH_REMATCH[1]}"
-          elif [[ "$TAG" =~ ^server/([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
-            kind=server; version="${BASH_REMATCH[1]}"
-          else
-            echo "::error::tag $TAG is not client/1.2.3 or server/1.2.3"; exit 1
+          if ! [[ "$TAG" =~ ^client/([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+            echo "::error::tag $TAG is not client/1.2.3"; exit 1
           fi
+          version="${BASH_REMATCH[1]}"
           # Only commits already on main are released: a tag pushed on an unreviewed branch is refused.
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "::error::tag $TAG points at $GITHUB_SHA, which is not on main"; exit 1
           fi
           source packaging/app.env
           {
-            echo "kind=$kind"
             echo "version=$version"
             [[ "$version" == *-* ]] && echo "prerelease=true" || echo "prerelease=false"
-            case "$kind" in
-              app) echo "name=$APP_NAME" ;;
-              server) echo "name=$APP_NAME server" ;;
-            esac
+            echo "name=$APP_NAME"
           } >> "$GITHUB_OUTPUT"
 
   test:
@@ -62,7 +52,6 @@ jobs:
     needs: version
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      KIND: ${{ needs.version.outputs.kind }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -75,25 +64,18 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: {go-version-file: server/go.mod, cache: false}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: env.KIND == 'app'
         with: {node-version: 26, package-manager-cache: false}
 
-      - name: Test the server
-        if: env.KIND == 'server'
-        run: cd server && go vet ./... && go test ./...
       # Here and not in the jobs that sign, so that no npm package runs next to a signing key.
       - name: Check and build the client
-        if: env.KIND == 'app'
         run: packaging/build-client.sh "$VERSION"
       - name: Test the app, check that it compiles for Windows
-        if: env.KIND == 'app'
         run: |
           cd "$APP_DIR"
           go vet -tags production . && go test ./...
           for arch in amd64 arm64; do GOOS=windows GOARCH=$arch CGO_ENABLED=0 go vet -tags production .; done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: env.KIND == 'app'
         with:
           name: client
           path: |
@@ -105,7 +87,6 @@ jobs:
     name: macOS (test, sign + notarize)
     # The project owner's Mac. It accepts nothing but this job, from a client/* tag (it checks that itself), so
     # don't use the label in any other workflow or rename this file or job.
-    if: needs.version.outputs.kind == 'app'
     runs-on: office-release
     needs: [version, test]
     environment: release # signing secrets live in this environment, readable only by release jobs
@@ -221,7 +202,6 @@ jobs:
 
   windows:
     name: Windows (Trusted Signing)
-    if: needs.version.outputs.kind == 'app'
     runs-on: windows-latest
     needs: [version, test]
     environment: release # the Azure federated credential trusts this environment
@@ -314,34 +294,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: release-windows, path: dist/*, if-no-files-found: error}
 
-  server:
-    name: Server (${{ matrix.arch }})
-    if: needs.version.outputs.kind == 'server'
-    runs-on: ${{ matrix.runner }} # each is tried on its own kind of processor
-    needs: [version, test]
-    strategy:
-      matrix:
-        include:
-          - {arch: amd64, runner: ubuntu-24.04}
-          - {arch: arm64, runner: ubuntu-24.04-arm}
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-      ARCH: ${{ matrix.arch }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
-      - *go
-      - name: Build and package
-        run: packaging/server/build-server.sh "$VERSION" dist "$ARCH"
-      - name: Start it, and ask for its version
-        run: packaging/server/test-server.sh "$VERSION" dist/*.tar.gz
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: {name: 'release-server-${{ matrix.arch }}', path: dist/*, if-no-files-found: error}
-
   linux:
     name: Linux app (${{ matrix.arch }})
     # Set the repository variable LINUX_APP to off to leave it out. If it fails, the release comes without it.
-    if: needs.version.outputs.kind == 'app' && vars.LINUX_APP != 'off'
+    if: vars.LINUX_APP != 'off'
     runs-on: ${{ matrix.runner }} # each package is tried on its own kind of processor
     timeout-minutes: 30 # publishing waits for this job
     needs: [version, test]
@@ -384,15 +340,11 @@ jobs:
   publish:
     name: Publish release
     runs-on: ubuntu-latest
-    needs: [version, test, macos, windows, server, linux]
-    # The Linux app may be missing. Each kind of tag publishes only its own files.
+    needs: [version, test, macos, windows, linux]
+    # The Linux app may be missing.
     if: >-
-      !cancelled() && needs.version.result == 'success' && (
-        (needs.version.outputs.kind == 'app' && needs.test.result == 'success' &&
-         needs.macos.result == 'success' && needs.windows.result == 'success') ||
-        (needs.version.outputs.kind == 'server' && needs.test.result == 'success' &&
-         needs.server.result == 'success')
-      )
+      !cancelled() && needs.version.result == 'success' && needs.test.result == 'success' &&
+      needs.macos.result == 'success' && needs.windows.result == 'success'
     permissions:
       contents: write # create the release and upload its files
     steps:
@@ -406,7 +358,7 @@ jobs:
           name: ${{ needs.version.outputs.name }} ${{ needs.version.outputs.version }}
           prerelease: ${{ needs.version.outputs.prerelease }}
           # "Latest" on GitHub is always the app, which is what people come for.
-          make_latest: ${{ needs.version.outputs.kind == 'app' && needs.version.outputs.prerelease == 'false' }}
+          make_latest: ${{ needs.version.outputs.prerelease == 'false' }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: dist/*

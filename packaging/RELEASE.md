@@ -5,8 +5,8 @@ git tag client/0.2.0 && git push origin client/0.2.0     # the apps
 git tag server/0.2.0 && git push origin server/0.2.0     # the server
 ```
 
-The tag must be on `main`. `.github/workflows/release.yml` then tests, builds, signs and publishes. Each prefix is its
-own release, so the apps and the server can move at different versions:
+The tag must be on `main`. Each has its own pipeline, `.github/workflows/client.yml` and `server.yml`, which tests, builds,
+signs and publishes. So the apps and the server can move at different versions:
 
 - `client/*`: macOS, one DMG for Apple and Intel Macs. It and the app inside are signed and notarized. macOS 14 or later.
   Windows, an MSI for x64 and one for arm64, signed. If WebView2 is missing, the installer gets it from Microsoft.
