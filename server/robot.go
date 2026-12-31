@@ -4,15 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"time"
 
 	"github.com/coder/websocket"
 	"golang.org/x/time/rate"
 )
 
-// The robot is somebody to try the office with, for who is alone. It lives in here: it has no account, cannot read the
-// chats, which only the apps can, and has no camera or microphone. An admin calls it, and it does what they do.
+// The robot is somebody to try the office with, for who is alone. It lives in here: it has no account, has no
+// camera. An admin calls it, and it does what they do. Somebody can answer for it; see robotvoice.go.
 const (
 	robotID    = "test-robot"
 	robotStays = 30 * time.Minute
@@ -38,12 +37,13 @@ func (s *Server) callRobot(by *link) error {
 	go func() {
 		defer cancel()
 		defer s.part(l)
-		s.liveAsRobot(ctx, l, by.person.ID)
+		s.liveAsRobot(ctx, l, by.person.ID, by.person.User)
 	}()
 	return nil
 }
 
-func (s *Server) liveAsRobot(ctx context.Context, l *link, owner string) {
+func (s *Server) liveAsRobot(ctx context.Context, l *link, owner, user string) {
+	defer s.voice.tell(robotEvent{Type: "gone"})
 	look := time.NewTicker(robotPace)
 	defer look.Stop()
 	greeted := false
@@ -52,15 +52,20 @@ func (s *Server) liveAsRobot(ctx context.Context, l *link, owner string) {
 		case <-ctx.Done():
 			return
 		case data := <-l.out:
-			var heard struct{ Type, Kind, From, Person, Reaction, Spot, Meet string }
+			var heard struct {
+				Type, Kind, From, Person, Reaction, Spot, Meet, Room, Token, Channel string
+				Messages                                                             []Message
+			}
 			if json.Unmarshal(data, &heard) != nil {
 				continue
 			}
 			switch {
 			case heard.Type == "react" && heard.Person == owner:
 				s.handle(l, request{Type: "react", Reaction: heard.Reaction})
-			case heard.Type == "call" && heard.Meet != "":
-				slog.Info("the robot is at a Google Meet", "code", heard.Meet) // so whoever tests can send somebody there
+			case heard.Type == "chat":
+				s.robotReads(l, user, heard.Channel, heard.Messages)
+			case heard.Type == "call":
+				s.robotAt(l, heard.Room, heard.Token, heard.Meet)
 			case heard.Type == "invite":
 				s.handle(l, request{Type: "spot", Place: heard.Spot})
 			case heard.Type == "ghost" && heard.Kind == "ask":

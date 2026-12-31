@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { openOffice, start, step, test, until, wait, walkIn } from './setup.mjs'
 
 await test(300, async (apps) => {
-  for (const [i, company] of ['North', 'South', 'West'].entries()) await openOffice(company, 8090 + i * 10)
+  for (const [i, company] of ['North', 'South', 'West'].entries()) await openOffice(company, 8090 + i * 10, i ? '' : 'logo.svg')
   const ana = await start('ana', 9301)
   apps.push(ana)
   const { page } = ana
@@ -54,7 +54,9 @@ await test(300, async (apps) => {
   await wait(500)
   assert.equal(await shown(), 'North')
   assert.equal(await button.isVisible(), false)
-  step('with one office nothing changes')
+  const logo = page.locator('[data-office="North"] .round img')
+  await until('the rail shows the picture of the office', () => logo.evaluate((i) => i.complete && i.naturalWidth === 96))
+  step('with one office nothing changes, and it shows its picture')
 
   await page.getByRole('button', { name: 'Add an office' }).click()
   await until('a second page', () => ana.frames().length === 2)

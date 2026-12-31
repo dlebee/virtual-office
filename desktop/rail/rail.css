@@ -6,7 +6,8 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; padding: 0; 
 :focus-visible { outline: 3px solid #e0a93b; outline-offset: 2px; }
 .office { position: relative; display: grid; justify-items: center; margin-bottom: 18px; }
 .round, #add { width: 44px; height: 44px; border-radius: 50%; }
-.round { opacity: 0.75; }
+.round { overflow: hidden; opacity: 0.75; }
+.round img { display: block; width: 100%; height: 100%; }
 .round:hover, .active .round { opacity: 1; }
 .active .round { box-shadow: 0 0 0 3px #1b2a41, 0 0 0 5px #fff; }
 .in-call .round { opacity: 1; box-shadow: 0 0 0 3px #1b2a41, 0 0 0 6px #e5533f; }

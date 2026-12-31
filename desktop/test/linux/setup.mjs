@@ -16,10 +16,11 @@ export const step = (text) => console.log(`ok  ${text}`)
 const say = (name, stream) => stream.on('data', (data) => { if (process.env.DEBUG) process.stderr.write(`${name}: ${data}`) })
 
 /** Opens an office. Its media ports are the two after this one. */
-export async function openOffice(company, port) {
+export async function openOffice(company, port, image = '') {
   const cwd = `/srv/${company}`
   mkdirSync(cwd)
-  writeFileSync(`${cwd}/office.yaml`, readFileSync('/office/office.yaml', 'utf8').replace(/^company: .*/m, `company: ${company}`))
+  writeFileSync(`${cwd}/office.yaml`, readFileSync('/office/office.yaml', 'utf8').replace(/^company: .*/m, `company: ${company}${image && `\nimage: ${image}`}`))
+  if (image) writeFileSync(`${cwd}/${image}`, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path fill="#08f" d="M2 2h6v6H2z"/></svg>')
   execFileSync('/office/server', ['password'], { cwd, input: 'the office password\n', stdio: ['pipe', 'ignore', 'inherit'] })
   say(company, spawn('/office/server', { cwd, env: { ...process.env, OFFICE_ADDR: `127.0.0.1:${port}`, OFFICE_MEDIA_PORT: String(port + 1) } }).stderr)
   await until(`${company} opens`, () => fetch(`http://127.0.0.1:${port}/api/door`).then((r) => r.ok, () => false))

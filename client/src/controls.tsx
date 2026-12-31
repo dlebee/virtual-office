@@ -15,8 +15,8 @@ export function IconButton({ label, icon: Icon, off, small, count, onClick }: Ic
   )
 }
 
-export function Popup({ label, wide, close, children }: { label: string; wide?: boolean; close: () => void; children: ComponentChildren }) {
-  return <div class={`popup ${wide ? 'wide' : ''}`} role="dialog" aria-label={label} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>{children}</div>
+export function Popup({ label, wide, side, close, children }: { label: string; wide?: boolean; side?: boolean; close: () => void; children: ComponentChildren }) {
+  return <div class={`popup ${wide ? 'wide' : ''} ${side ? 'side' : ''}`} role="dialog" aria-label={label} onKeyDown={(e) => { if (e.key === 'Escape') close() }}>{children}</div>
 }
 
 const KIND_NAMES: Record<Kind, string> = { audioinput: 'Microphone', audiooutput: 'Sound', videoinput: 'Camera' }

@@ -27,11 +27,15 @@ import (
 func main() {
 	run := serve
 	if len(os.Args) > 1 {
-		if len(os.Args) != 2 || os.Args[1] != "password" {
-			fmt.Fprintln(os.Stderr, "usage: office            open the office\n       office password   set the password")
+		switch {
+		case len(os.Args) == 2 && os.Args[1] == "password":
+			run = func() error { return setPassword(os.Stdin, os.Stdout, ".env") }
+		case len(os.Args) == 3 && os.Args[1] == "robot":
+			run = func() error { return answerForRobot(os.Args[2], os.Stdin, os.Stdout) }
+		default:
+			fmt.Fprintln(os.Stderr, "usage: office                open the office\n       office password       set the password\n       office robot SOCKET   answer for the test robot; see OFFICE_ROBOT_SOCKET")
 			os.Exit(2)
 		}
-		run = func() error { return setPassword(os.Stdin, os.Stdout, ".env") }
 	}
 	if err := run(); err != nil {
 		slog.Error(err.Error())
@@ -111,6 +115,11 @@ func serve() error {
 		}
 		go server.watchMedia(ctx)
 	}
+	if path := os.Getenv("OFFICE_ROBOT_SOCKET"); path != "" {
+		if err := server.listenForRobot(ctx, path); err != nil {
+			return fmt.Errorf("OFFICE_ROBOT_SOCKET: %w", err)
+		}
+	}
 	handler := routes(server)
 	go server.tidy(ctx)
 	defer server.save()
@@ -135,6 +144,7 @@ func routes(server *Server) http.Handler {
 		})
 	})
 	mux.HandleFunc("GET /api/centerpiece/{n}", server.config.Centerpiece.serve)
+	mux.Handle("GET /api/image", server.config.picture)
 	mux.HandleFunc("GET /api/departments/{id}/image", server.config.servePicture)
 	mux.HandleFunc("POST /api/login", server.serveLogin)
 	mux.HandleFunc("POST /api/renew", server.serveRenew)

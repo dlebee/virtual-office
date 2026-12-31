@@ -9,6 +9,8 @@ export type Config = {
   boards?: BoardConfig[]
   callProviders?: ('meet' | 'livekit')[]
   company: string
+  /** Where its picture is on the server, if it has one. */
+  image?: string
   hallwaySpots: number[] | null
   extraSpots: number
   /** Keys, by service. */

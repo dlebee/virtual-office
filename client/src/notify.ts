@@ -1,4 +1,5 @@
-import { effect, untracked } from '@preact/signals'
+import { effect, signal, untracked } from '@preact/signals'
+import { officePicture } from './badge'
 import { chats, type Message, show, shown, unread, unreadCount, watchMessages } from './chat'
 import { desktop, looking } from './desktop'
 import { gifIn } from './gifs'
@@ -24,8 +25,9 @@ export type Shell = {
   /**
    * At the start, and whenever something changes. No `name` means that the client does not know yet which office this is:
    * keep the name from before. An empty one means that nobody is signed in here any more. `unread` has questions too.
+   * `image` is the picture of the office, a small PNG as a data address; empty if it has none, left out while unknown.
    */
-  report(status: { name?: string; server?: string; connected: boolean; unread: number }): void
+  report(status: { name?: string; image?: string; server?: string; connected: boolean; unread: number }): void
   /** Shows a notification of the computer. The text was encrypted on its way here, so it must not go anywhere else. */
   notify(message: { title: string; body: string; channel: string }): void
   /**
@@ -114,7 +116,14 @@ effect(() => {
 
 effect(() => { if (looking.value) untracked(() => { if (unread.value[shown.value]) show(shown.value) }) }) // back at an open chat: now it is read
 
-effect(() => desktop.report({ name: company.value, server: address.value, connected: online.value, unread: unreadCount.value + asks.value.length }))
+const image = signal<string | undefined>(undefined)
+effect(() => {
+  const now = session.value
+  if (!now) return
+  if (!now.config.image) { image.value = ''; return }
+  void officePicture(now.server + now.config.image).then((made) => { if (session.peek() === now) image.value = made }, () => {}) // then the one from before stays
+})
+effect(() => desktop.report({ name: company.value, image: image.value, server: address.value, connected: online.value, unread: unreadCount.value + asks.value.length }))
 desktop.onOpen(open)
 desktop.onEndCall((because) => void leaveCall(because))
 desktop.onForget?.(() => {

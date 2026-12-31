@@ -19,9 +19,11 @@ type Board struct {
 }
 
 type Config struct {
-	Boards        []Board      `yaml:"boards" json:"boards,omitempty"`
-	Providers     []string     `yaml:"call_providers" json:"callProviders"`
-	Company       string       `yaml:"company" json:"company"`
+	Boards        []Board  `yaml:"boards" json:"boards,omitempty"`
+	Providers     []string `yaml:"call_providers" json:"callProviders"`
+	Company       string   `yaml:"company" json:"company"`
+	Image         string   `yaml:"image" json:"image,omitempty"` // like that of a team, for the list of offices in the app
+	picture       *picture
 	HallwaySpots  []int        `yaml:"hallway_spots" json:"hallwaySpots"`
 	SharedOffices Shared       `yaml:"shared_offices" json:"sharedOffices"`
 	CommonAreas   []CommonArea `yaml:"common_areas" json:"commonAreas"`
@@ -86,9 +88,13 @@ func loadConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("%s:\n%w", path, err)
 	}
 	for i := range config.Teams {
-		if err := config.Teams[i].load(filepath.Dir(path)); err != nil {
-			return nil, fmt.Errorf("%s:\n%w", path, err)
+		team := &config.Teams[i]
+		if team.picture, err = loadPicture(&team.Image, filepath.Dir(path), "/api/departments/"+team.ID+"/image"); err != nil {
+			return nil, fmt.Errorf("%s:\n- team %q: %w", path, team.ID, err)
 		}
+	}
+	if config.picture, err = loadPicture(&config.Image, filepath.Dir(path), "/api/image"); err != nil {
+		return nil, fmt.Errorf("%s:\n- %w", path, err)
 	}
 	if config.Centerpiece != nil {
 		if err := config.Centerpiece.load(filepath.Dir(path)); err != nil {

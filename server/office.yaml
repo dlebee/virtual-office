@@ -1,5 +1,8 @@
 # The whole office. Restart to apply changes. Everything else lives in memory.
 company: Our office
+# Its picture in the list of offices in the app: a link with https, or a PNG, JPEG, WebP, GIF or SVG file next to this one.
+# It is shown in a small circle, so a square one with some space around it looks best. Without it, that is two letters.
+# image: logo.png
 
 # Where people talk. The first is the default: [livekit] is here, [livekit, meet] offers Google Meet next to it, [meet] is only that.
 call_providers: [livekit]

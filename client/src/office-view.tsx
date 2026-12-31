@@ -100,37 +100,86 @@ function Pin({ scene, id, text }: { scene: Scene; id: string; text: string }) {
   return <button ref={element} class="pin" title="Join this meeting" onClick={() => go(id)}>💬 {text}</button>
 }
 
-/** Everybody who is connected. Clicking somebody shows what to do with them. */
-function People({ config, plan, looks, change, choose, belong }: { config: Config; plan: Plan; looks: ReturnType<typeof looksOf>; change: () => void; belong: () => void; choose: (person: string) => void }) {
-  const people = [...state.value!.people].sort((a, b) => Number(b.id === me.value) - Number(a.id === me.value) || a.name.localeCompare(b.name))
+/** Me: how I look, and my main department. */
+function Me({ config, plan, looks, mine, change, belong }: { config: Config; plan: Plan; looks: ReturnType<typeof looksOf>; mine: Person; change: () => void; belong: () => void }) {
+  const main = (config.teams ?? []).find((t) => t.id === mine.team)
   return (
-    <div class="people" role="group" aria-label="People">
-      {people.map((p) => {
-        const mine = p.id === me.value
-        const spot = plan.spots.find((s) => s.id === p.spot)
-        const where = spot ? spotName(spot) : areaName(config, p.area)
-        const count = unread.value[directChannel(myself.value, p.user)]
-        const main = (config.teams ?? []).find((t) => t.id === p.team)
-        const card = (
-          <button key={p.id} data-person={p.name} aria-label={mine ? 'Change your avatar' : `${p.name}, ${p.away ? 'away' : 'online'}, ${where}${count ? `, ${count} new` : ''}`}
-            title={mine ? 'Change your avatar' : p.name} onClick={() => (mine ? change() : choose(p.id))}>
-            <Face {...looks.get(p.id)!} away={p.away} />
-            {!!count && <b class="count">{count}</b>}
-            <span>{mine ? 'You' : p.name}</span>
-            {!(mine && !spot && main?.id === p.area) && <small>{spot ? `💬 ${where}` : where}</small>}
-          </button>
-        )
-        if (!mine || !config.teams?.length) return card
-        return (
-          <div key={p.id} class="me">
-            {card}
-            <button class="department" aria-label={main ? `Your main department: ${main.name}` : 'Choose your departments'} title="Switch, add or change your departments" onClick={belong}>
-              {main && <Badge config={config} team={main} server={current.value!.server} />}{main?.name ?? 'Choose department'}<ChevronDown size={13} />
-            </button>
-          </div>
-        )
-      })}
+    <div class="me" role="group" aria-label="You">
+      <button data-person={mine.name} aria-label="Change your avatar" title="Change your avatar" onClick={change}><Face {...looks.get(mine.id)!} away={mine.away} /></button>
+      <div>
+        {!!config.teams?.length && <button class="department" aria-label={main ? `Your main department: ${main.name}` : 'Choose your departments'} title="Switch, add or change your departments" onClick={belong}>
+          {main && <Badge config={config} team={main} server={current.value!.server} />}<span>{main?.name ?? 'Choose department'}</span><ChevronDown size={13} />
+        </button>}
+        <small>{whereIs(config, plan, mine)}</small>
+      </div>
     </div>
+  )
+}
+
+function whereIs(config: Config, plan: Plan, person: Person) {
+  const spot = plan.spots.find((s) => s.id === person.spot)
+  return spot ? `💬 ${spotName(spot)}` : areaName(config, person.area)
+}
+
+/** The others: who wrote to us first, then our departments. */
+function othersFor(mine: Person) {
+  const ours = [mine.team, ...(mine.also ?? [])].filter(Boolean)
+  const rank = (p: Person) => (unread.value[directChannel(myself.value, p.user)] ? 0 : ours.includes(p.team) ? 1 : 2)
+  return state.value!.people.filter((p) => p.id !== mine.id).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+}
+
+type OthersProps = { config: Config; plan: Plan; looks: ReturnType<typeof looksOf>; mine: Person; choose: (person: string) => void }
+function PersonButton({ config, plan, looks, person: p, choose, full }: Omit<OthersProps, 'mine'> & { person: Person; full?: boolean }) {
+  const count = unread.value[directChannel(myself.value, p.user)]
+  const where = whereIs(config, plan, p)
+  return (
+    <button data-person={p.name} aria-label={`${p.name}, ${p.away ? 'away' : 'online'}, ${where}${count ? `, ${count} new` : ''}`} title={full ? undefined : `${p.name}\n${where}`} onClick={() => choose(p.id)}>
+      <Face {...looks.get(p.id)!} away={p.away} />
+      {full && <span><b>{p.name}</b><small>{where}</small></span>}
+      {!!count && <b class="count">{count}</b>}
+    </button>
+  )
+}
+
+const CIRCLE = 40 // as wide as one is in the bar
+const MOST = 14
+
+/** Everybody else as small circles, as many as fit. The rest is behind the number. */
+function People({ all, ...props }: OthersProps & { all: () => void }) {
+  const element = useRef<HTMLDivElement>(null)
+  const [fits, setFits] = useState(MOST)
+  const others = othersFor(props.mine)
+  const some = others.length > 0
+  useEffect(() => {
+    const room = element.current?.parentElement
+    if (!room) return
+    const watch = new ResizeObserver(() => setFits(Math.max(2, Math.min(MOST, Math.floor((room.clientWidth - 360) / CIRCLE))))) // the name of the office is on the left, plugins are on the right
+    watch.observe(room)
+    return () => watch.disconnect()
+  }, [some])
+  if (!some) return null
+  const shown = others.length <= fits ? others : others.slice(0, fits - 1)
+  return (
+    <div ref={element} class="people" role="group" aria-label="People">
+      {shown.map((p) => <PersonButton key={p.id} {...props} person={p} />)}
+      {shown.length < others.length && <button class="more" aria-label={`Everybody, ${others.length - shown.length} more`} title="Everybody" onClick={all}>+{others.length - shown.length}</button>}
+    </div>
+  )
+}
+
+function Everybody({ close, choose, ...props }: OthersProps & { close: () => void }) {
+  const [find, setFind] = useState('')
+  const others = othersFor(props.mine)
+  const found = others.filter((p) => `${p.name} ${whereIs(props.config, props.plan, p)}`.toLowerCase().includes(find.trim().toLowerCase()))
+  return (
+    <Popup label="Everybody" close={close}>
+      <input type="search" autofocus placeholder={`Find one of ${others.length} people`} aria-label="Find somebody" value={find} onInput={(e) => setFind(e.currentTarget.value)} />
+      <div class="everybody">
+        {found.map((p) => <PersonButton key={p.id} full {...props} person={p} choose={(id) => { close(); choose(id) }} />)}
+        {!found.length && <small>Nobody by that name is here.</small>}
+      </div>
+      <button onClick={close}>Close</button>
+    </Popup>
   )
 }
 
@@ -158,7 +207,7 @@ export function OfficeView({ session }: { session: Session }) {
   const [chosen, setChosen] = useState('') // whom to do something with
   const [following, setFollowing] = useState('')
   const [reacting, setReacting] = useState(false)
-  const [popup, setPopup] = useState<Kind | 'places' | 'meet' | 'meeting' | 'avatar' | 'guests' | 'departments'>()
+  const [popup, setPopup] = useState<Kind | 'places' | 'meet' | 'meeting' | 'avatar' | 'guests' | 'departments' | 'everybody'>()
   const now = state.value
   const layout = JSON.stringify([now?.shared ?? [], (now?.extra ?? []).map((s) => ({ ...s, until: 0 }))]) // only when it looks different
   const plan = useMemo(() => layOut(config, ...(JSON.parse(layout) as [string[], ExtraSpot[]])), [config, layout])
@@ -372,15 +421,17 @@ export function OfficeView({ session }: { session: Session }) {
         {inGrid && now && <MeetingGrid looks={looks} people={inMeeting} />}
         <div class="top">
           <h1>{config.company}</h1>
-          {mine && <People config={config} plan={plan} looks={looks} change={open('avatar')} belong={open('departments')} choose={setChosen} />}
+          {mine && <Me config={config} plan={plan} looks={looks} mine={mine} change={open('avatar')} belong={open('departments')} />}
+          {mine && <People config={config} plan={plan} looks={looks} mine={mine} choose={setChosen} all={open('everybody')} />}
+          {popup === 'everybody' && mine && <Everybody config={config} plan={plan} looks={looks} mine={mine} choose={setChosen} close={close} />}
           {popup === 'avatar' && mine && (
-            <Popup label="Your avatar" close={close}>
+            <Popup label="Your avatar" side close={close}>
               <LookPicker look={mine} shown={looks.get(mine.id)!} picked={({ avatar, color }) => { saveProfile({ ...profile(), avatar, color }); wear({ avatar, color }) }} />
               <button onClick={close}>Done</button>
             </Popup>
           )}
           {popup === 'departments' && mine && (
-            <Popup label="Your departments" wide close={close}>
+            <Popup label="Your departments" wide side close={close}>
               <DepartmentList config={config} server={session.server} mine={{ team: mine.team, also: mine.also ?? [] }} desk={areaOf(mine.desk)} picked={({ team, also }) => { saveProfile({ ...profile(), team, also }); belong(team, also) }}
                 sit={(team) => { close(); sitIn(team) }} />
               <small>You have one desk at a time. The one you leave is free for others.</small>

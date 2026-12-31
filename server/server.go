@@ -34,6 +34,7 @@ var (
 
 // Server keeps everybody's browser up to date. All of it is in memory.
 type Server struct {
+	voice       robotVoice
 	config      *Config
 	auth        Auth
 	tokens      *Tokens
@@ -65,6 +66,7 @@ type link struct {
 	admin    bool
 	offer    callMessage // current choice before joining
 	waits    bool        // for a video server, to go on
+	told     string      // the meeting where the robot said what it is
 	close    func(websocket.StatusCode, string)
 }
 

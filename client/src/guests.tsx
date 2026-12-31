@@ -83,7 +83,7 @@ export function GuestList({ session, close }: { session: Session; close: () => v
       )}
       {problem && <p class="problem" role="alert">{problem}</p>}
       <div class="row robot">
-        <span><b>Test robot</b><small>Nobody around? It walks in, comes to your meeting spot and copies your moves. It has no camera, sound or chat.</small></span>
+        <span><b>Test robot</b><small>Nobody around? It walks in, comes to your meeting spot and copies your moves. If somebody answers for it, you can write to it.</small></span>
         <button type="button" onClick={callRobot}>{state.value?.people.some((p) => p.id === robot) ? 'Send away' : 'Call it'}</button>
       </div>
       <small>An invitation works once, on one computer. Removing a guest ends their visit at once.</small>

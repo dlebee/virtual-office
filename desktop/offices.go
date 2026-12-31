@@ -21,6 +21,7 @@ type office struct {
 	ID     int    `json:"id"`
 	Name   string `json:"name"` // empty until somebody signed in
 	Server string `json:"server"`
+	Image  string `json:"image,omitempty"` // a small PNG as a data address, for the rail
 
 	page      *page
 	loaded    bool
@@ -111,6 +112,7 @@ func (s *offices) tell() {
 		ID        int    `json:"id"`
 		Name      string `json:"name"`
 		Server    string `json:"server"`
+		Image     string `json:"image"`
 		Connected bool   `json:"connected"`
 		Unread    int    `json:"unread"`
 		InCall    bool   `json:"inCall"`
@@ -122,7 +124,7 @@ func (s *offices) tell() {
 	keep := saved{Active: s.active.ID, Offices: []*office{}}
 	for _, o := range s.list {
 		shown := o == s.active || s.together && o.Name != ""
-		rows = append(rows, row{o.ID, o.Name, o.Server, o.connected, o.unread, o.inCall, o == s.active, shown})
+		rows = append(rows, row{o.ID, o.Name, o.Server, o.Image, o.connected, o.unread, o.inCall, o == s.active, shown})
 		o.page.set("here", here{shown, o == s.active && s.focused, shown && s.together})
 		o.page.set("idle", s.computer)
 		if o.Name != "" {
@@ -256,7 +258,8 @@ func (s *offices) load(o *office, p *page) {
 }
 
 type report struct {
-	Name      *string `json:"name"` // nil while the page does not know
+	Name      *string `json:"name"`  // nil while the page does not know
+	Image     *string `json:"image"` // the same
 	Server    string  `json:"server"`
 	Connected bool    `json:"connected"`
 	Unread    int     `json:"unread"`
@@ -266,6 +269,9 @@ func (s *offices) report(o *office, r report) {
 	s.update(func() {
 		if r.Name != nil {
 			o.Name, o.Server = *r.Name, r.Server
+		}
+		if r.Image != nil && isPicture(*r.Image) {
+			o.Image = *r.Image
 		}
 		o.connected, o.unread = r.Connected, r.Unread
 	})
@@ -365,4 +371,9 @@ func (s *offices) open(id int, channel string) {
 func isInvitation(link string) bool {
 	return strings.HasPrefix(link, scheme+"://join/") && len(link) <= 2000 &&
 		!strings.ContainsFunc(link, func(r rune) bool { return r < ' ' || r == 0x7f })
+}
+
+// isPicture says whether the rail may show it. None is fine as well.
+func isPicture(image string) bool {
+	return image == "" || strings.HasPrefix(image, "data:image/png;base64,") && len(image) < 100_000
 }

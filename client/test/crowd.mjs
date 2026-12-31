@@ -28,4 +28,25 @@ await finish(async () => {
     })
     assert.ok(closest > 0.8, `two people stand in each other at ${place || 'the hallway'}: ${closest}`)
   }
+
+  // With a hundred people the bar on top stays small, and the rest is in a list.
+  await watching.evaluate(() => {
+    const { state } = window.office
+    const more = Array.from({ length: 96 }, (_, i) => ({ ...state.value.people[0], id: `more-${i}`, user: `more-${i}`, name: `Person ${i + 1}`, spot: '', desk: '', away: i % 5 === 0 }))
+    state.value = { ...state.value, people: [...state.value.people, ...more] }
+  })
+  const bar = watching.getByRole('group', { name: 'People' })
+  await bar.getByRole('button', { name: /^Everybody, \d+ more/ }).waitFor()
+  const [all, box, mine] = [await bar.getByRole('button').count(), await bar.boundingBox(), await watching.getByRole('group', { name: 'You' }).boundingBox()]
+  assert.ok(all <= 14 && box.height < 60, `the bar is too large: ${all} circles, ${box.height} high`)
+  assert.ok(mine.x < 40 && mine.x + mine.width < box.x, 'I am not on the left of the others')
+  await watching.screenshot({ path: 'test/hundred.png' })
+  await bar.getByRole('button', { name: /^Everybody/ }).click()
+  const list = watching.getByRole('dialog', { name: 'Everybody' })
+  assert.equal(await list.locator('[data-person]').count(), 99)
+  await list.getByLabel('Find somebody').fill('person 42')
+  assert.equal(await list.locator('[data-person]').count(), 1)
+  await watching.screenshot({ path: 'test/hundred-list.png' })
+  await list.locator('[data-person]').click()
+  await watching.getByRole('dialog', { name: 'Person 42' }).or(watching.locator('.wheel')).first().waitFor()
 })

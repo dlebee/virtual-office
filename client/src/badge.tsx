@@ -86,6 +86,17 @@ function load(url: string) {
   })
 }
 
+/** The picture of the office, small, for the list of offices around us. */
+export async function officePicture(url: string) {
+  const image = await load(url)
+  const canvas = document.createElement('canvas')
+  const size = canvas.width = canvas.height = 96
+  const [w, h] = [image.naturalWidth || 1, image.naturalHeight || 1]
+  const scale = size / Math.max(w, h)
+  canvas.getContext('2d')!.drawImage(image, (size - w * scale) / 2, (size - h * scale) / 2, w * scale, h * scale)
+  return canvas.toDataURL('image/png')
+}
+
 /** The same, for the floor. */
 export async function badgePicture(config: Config, team: Team, server: string) {
   const canvas = document.createElement('canvas')

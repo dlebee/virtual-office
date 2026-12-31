@@ -45,6 +45,15 @@ func TestDepartmentsHaveImages(t *testing.T) {
 		t.Errorf("the file: %d %v %s", w.Code, w.Header(), w.Body)
 	}
 
+	write("office.yaml", "company: X\nimage: red.svg\nkeep_desks_days: 14\nchat_history: 100\nkeep_chats_days: 7\n")
+	config, err = loadConfig(filepath.Join(folder, "office.yaml"))
+	ok(t, err)
+	own := httptest.NewRecorder()
+	config.picture.ServeHTTP(own, httptest.NewRequest("GET", config.Image, nil))
+	if own.Body.String() != svg || !strings.HasPrefix(config.Image, "/api/image?") {
+		t.Errorf("the office itself: %s %s", config.Image, own.Body)
+	}
+
 	config, err = load(site.URL + "/logo")
 	ok(t, err)
 	if strings.Contains(config.Teams[0].Image, site.URL) {

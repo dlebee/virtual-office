@@ -16,14 +16,28 @@ function initials(name) {
 // By its id, as two offices may have the same name.
 const colorOf = (id) => COLORS[id % COLORS.length];
 
+// The picture of the office, or else its letters.
+function face(element, office) {
+  if (office.image) {
+    const picture = make('img', '');
+    picture.src = office.image;
+    picture.alt = '';
+    element.replaceChildren(picture);
+    element.style.background = '#fff';
+  } else {
+    element.textContent = office.name ? initials(office.name) : '…';
+    element.style.background = colorOf(office.id);
+  }
+  return element;
+}
+
 function row(office, i) {
   const name = office.name || 'New office';
   const about = [name, office.connected ? 'connected' : 'not connected', office.inCall && 'in a call', office.unread > 0 && `${office.unread} new`].filter(Boolean).join(', ');
   const item = make('div', `office${office.active ? ' active' : ''}${office.inCall ? ' in-call' : ''}`);
   item.dataset.office = name;
 
-  const button = make('button', 'round', office.name ? initials(name) : '…');
-  button.style.background = colorOf(office.id);
+  const button = face(make('button', 'round'), office);
   button.title = [about, office.server, i < 9 && `${key}${i + 1}`].filter(Boolean).join('\n');
   button.setAttribute('aria-label', about);
   if (office.active) button.setAttribute('aria-current', 'true');
@@ -52,8 +66,7 @@ function inSettings(office) {
   const item = make('div', 'entry');
   item.dataset.entry = name;
   if (office.id !== leaving) {
-    const round = make('span', 'round', office.name ? initials(name) : '…');
-    round.style.background = colorOf(office.id);
+    const round = face(make('span', 'round'), office);
     const about = make('div', 'about');
     about.append(make('b', '', name), make('small', '', [office.server, office.connected ? 'connected' : 'not connected'].filter(Boolean).join(' · ')));
     const leave = button('Leave…', 'leave', () => { leaving = office.id; listOffices(); list.querySelector('.keep').focus(); });
