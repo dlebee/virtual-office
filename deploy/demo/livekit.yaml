@@ -1,0 +1,53 @@
+# The demo office's LiveKit servers: livekit-0 and livekit-1, one on each worker. These workers have no Docker, so each is
+# a small VM. They keep nothing: the office picks one for each meeting and passes on how the call is set up, so only it
+# reaches port 7880. Sound and pictures go straight to the worker's own address. livekit.sh puts this there.
+apiVersion: kevaso/v1
+kind: EgressPolicy
+metadata: { name: livekit, namespace: office }
+spec:
+  siloSelector: { app: livekit }
+  egress:
+    - { to: 0.0.0.0/0, ports: ["80", "443"] } # to install it
+    - { to: 0.0.0.0/0, protocols: [udp] } # to find its public address (STUN), and to people behind a strict router
+---
+apiVersion: kevaso/v1
+kind: SiloSet
+metadata: { name: livekit, namespace: office }
+spec:
+  instances: 2
+  spread: host
+  upgradePolicy: Rolling
+  template:
+    labels: { app: livekit }
+    runtime: cloud-hypervisor
+    vm: { image: ubuntu-24.04 }
+    disk: { size: 10Gi }
+    env:
+      - { name: LIVEKIT_KEYS, valueFrom: { secretKeyRef: { name: livekit, key: keys } } }
+    init:
+      steps:
+        - name: livekit
+          shell: bash
+          run: |
+            set -euo pipefail
+            cd "$(mktemp -d)"
+            curl -fsSLO https://github.com/livekit/livekit/releases/download/v1.14.1/livekit_1.14.1_linux_amd64.tar.gz
+            echo "29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54  livekit_1.14.1_linux_amd64.tar.gz" | sha256sum -c
+            tar xzf livekit_*.tar.gz livekit-server && install livekit-server /usr/local/bin/livekit-server
+    daemons:
+      - name: livekit
+        run: |
+          set -a; . /run/kevaso/secrets.env; set +a # in a VM, Kevaso leaves LIVEKIT_KEYS there
+          exec /usr/local/bin/livekit-server --config-body "{port: 7880, logging: {level: warn}, rtc: {tcp_port: 7895, udp_port: 7896, use_external_ip: true}}"
+    resources:
+      requests: { cpu: 1, memory: 1Gi }
+    ports:
+      - { name: setup, port: 7880 }
+      - { name: media-tcp, port: 7895 }
+      - { name: media-udp, port: 7896, protocol: UDP }
+    services:
+      - ports: [{ port: setup, allowFrom: [office] }]
+      - name: media
+        type: HostPort
+        hostPort: { worker: external }
+        ports: [{ port: media-tcp }, { port: media-udp }]

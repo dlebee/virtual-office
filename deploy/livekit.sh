@@ -1,11 +1,11 @@
 #!/bin/sh
-# Gives an office more LiveKit servers, or another number of them. Safe to repeat. Needs the vault with the kvo login open.
+# Gives an office its LiveKit servers, or another number of them. They run apart from the office. Safe to repeat. Needs the vault with the kvo login open.
 #   ./livekit.sh OFFICE NUMBER
 # The office and the servers share a key. It is made here, goes to both, and is never shown.
 set -eu
 cd "$(dirname "$0")"
 office=${1:?which office: demo or gluwa}
-number=${2:?how many servers next to its own}
+number=${2:?how many servers}
 . "./$office/where"
 kvo() { command kvo "$@" --context "$CONTEXT"; }
 vm() { command kvo exec silo office -n office --context "$CONTEXT" -- "$@"; }
@@ -17,10 +17,15 @@ printf 'office: %s' "$secret" | if kvo get secret livekit -n office </dev/null >
 else
   kvo create secret livekit -n office --from-file keys=-
 fi
-sed "s/^  instances: .*/  instances: $number/" livekit.yaml | kvo apply -f -
+servers=livekit.yaml; [ ! -e "$office/livekit.yaml" ] || servers=$office/livekit.yaml
+sed "s/^  instances: .*/  instances: $number/" "$servers" | kvo apply -f -
 
-list=here; i=0
-while [ "$i" -lt "$number" ]; do list="$list,http://livekit-$i.office.kevaso:7880"; i=$((i + 1)); done
+list=; i=0
+while [ "$i" -lt "$number" ]; do
+  server=http://livekit-$i.office.kevaso:7880; i=$((i + 1)); list=$list${list:+,}$server
+  echo "waiting for $server"
+  vm timeout 240 sh -c 'until curl -fs -m 3 -o /dev/null "$1"; do sleep 2; done' sh "$server" # before the office counts on it
+done
 printf 'OFFICE_LIVEKITS=%s\nOFFICE_LIVEKIT_KEY=office\nOFFICE_LIVEKIT_SECRET=%s\n' "$list" "$secret" | vm sh -c '
   set -eu
   sed -i "/^OFFICE_LIVEKIT/d" /srv/office/.env; cat >> /srv/office/.env
