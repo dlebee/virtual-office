@@ -140,3 +140,16 @@ func TestRefusals(t *testing.T) {
 		t.Fatal("does not stop", err)
 	}
 }
+
+// A copy that somebody built without Google's value says so before it opens the browser.
+func TestWithoutGoogle(t *testing.T) {
+	old := tokenAddress
+	defer func() { tokenAddress = old }()
+	tokenAddress = realTokens
+	for _, client := range []Client{{}, {ID: "id"}} {
+		_, err := SignIn(t.Context(), client, strings.Repeat("a", 64), func(string) error { t.Fatal("opened the browser"); return nil })
+		if err == nil || !strings.Contains(err.Error(), "built without Google") {
+			t.Fatal(err)
+		}
+	}
+}

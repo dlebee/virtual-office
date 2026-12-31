@@ -1,5 +1,5 @@
 // Package google signs somebody in with Google, in the browser of the computer. Google sends the browser back to this
-// program, on the computer itself, so nobody else can get what it says. No secret is needed (PKCE).
+// program, on the computer itself, so nobody else can get what it says (PKCE).
 // https://developers.google.com/identity/protocols/oauth2/native-app
 package google
 
@@ -22,14 +22,16 @@ import (
 )
 
 // Client is the "Desktop app" client from Google Cloud. Everybody can find the secret in the app, so it protects
-// nothing. It can be empty, if Google does not ask for it.
+// nothing, but Google does not go on without it.
 type Client struct{ ID, Secret string }
 
 // Where Google is. The tests have their own.
 var (
 	authAddress  = "https://accounts.google.com/o/oauth2/v2/auth"
-	tokenAddress = "https://oauth2.googleapis.com/token"
+	tokenAddress = realTokens
 )
+
+const realTokens = "https://oauth2.googleapis.com/token"
 
 const patience = 5 * time.Minute
 
@@ -41,8 +43,8 @@ const page = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Office
 // SignIn opens the browser, waits for the person, and gives the ID token from Google. It has the nonce in it, and
 // whoever gets the token has to check it. Cancel ctx to stop waiting.
 func SignIn(ctx context.Context, client Client, nonce string, open func(url string) error) (idToken string, err error) {
-	if client.ID == "" {
-		return "", errors.New("this app was built without Google sign-in")
+	if client.ID == "" || client.Secret == "" && tokenAddress == realTokens {
+		return "", errors.New("this copy of the app was built without Google sign-in; use the downloaded app, or an invitation")
 	}
 	if !validNonce.MatchString(nonce) {
 		return "", errors.New("the nonce for Google is not right")
