@@ -58,7 +58,7 @@ func run() error {
 	site.notify = notifier.notify
 
 	app := application.New(application.Options{
-		Name:     "Office",
+		Name:     "3D Virtual Office",
 		Services: notifier.services(),
 		Assets:   application.AssetOptions{Middleware: func(http.Handler) http.Handler { return site }, DisableLogging: true},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: id, OnSecondInstanceLaunch: func(second application.SecondInstanceData) {
@@ -76,7 +76,7 @@ func run() error {
 		return said, err
 	}
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "Office", Width: 1428, Height: 860, MinWidth: 968, MinHeight: 600,
+		Title: "3D Virtual Office", Width: 1428, Height: 860, MinWidth: 968, MinHeight: 600,
 		URL:              pageScheme + "://" + pageHost + "/",
 		BackgroundColour: application.NewRGB(27, 42, 65),
 		// The pages are our own. The computer still asks the person.

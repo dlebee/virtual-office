@@ -38,8 +38,8 @@ func canStart() bool {
 	if version, err := webviewloader.GetAvailableCoreWebView2BrowserVersionString(""); err == nil && version != "" {
 		return true
 	}
-	text, _ := windows.UTF16PtrFromString("Office needs WebView2 from Microsoft, which is not on this computer. Get it from its page, then start Office again.\n\nOpen the page now?")
-	title, _ := windows.UTF16PtrFromString("Office")
+	text, _ := windows.UTF16PtrFromString("3D Virtual Office needs WebView2 from Microsoft, which is not on this computer. Get it from its page, then start Office again.\n\nOpen the page now?")
+	title, _ := windows.UTF16PtrFromString("3D Virtual Office")
 	const yes = 6
 	if answer, _ := windows.MessageBox(0, text, title, windows.MB_YESNO|windows.MB_ICONWARNING|windows.MB_SETFOREGROUND); answer == yes {
 		open, _ := windows.UTF16PtrFromString("open")

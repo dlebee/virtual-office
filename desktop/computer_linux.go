@@ -87,8 +87,8 @@ func readComputer() (now computer) {
 // tell shows a message without a window of our own.
 func tell(message string) {
 	for _, command := range [][]string{
-		{"zenity", "--error", "--title=Office", "--text=" + message}, {"kdialog", "--title", "Office", "--error", message},
-		{"notify-send", "Office", message},
+		{"zenity", "--error", "--title=3D Virtual Office", "--text=" + message}, {"kdialog", "--title", "3D Virtual Office", "--error", message},
+		{"notify-send", "3D Virtual Office", message},
 	} {
 		if exec.Command(command[0], command[1:]...).Run() == nil {
 			return

@@ -1,4 +1,4 @@
-# Office
+# 3D Virtual Office
 
 A small virtual office, seen from above. Everybody is a robot that can take a desk, walk around and meet others.
 It is an experiment, and "3d virtual office" is only a code name.

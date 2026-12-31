@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <title>3D Virtual Office</title>
+  <!-- The room of the icon, flat: for small sizes, print and one-colour use. -->
+  <path fill="#f8efdc" fill-rule="evenodd" d="M48 6 12 26.8V63L48 42.200ZM21 36.500 34 29V42.500L21 50Z"/>
+  <path fill="#e6d2a6" d="M48 6 84 26.800V63L48 42.200Z"/>
+  <path fill="#5b9bd0" d="M48 42.200 84 63V69.200L48 90 12 69.200V63Z"/>
+  <path fill="#e0a93b" d="M33 66.500C33 56 39 49 48 49S63 56 63 66.500C63 71.800 56.300 74.500 48 74.500S33 71.800 33 66.500Z"/>
+  <circle fill="#eeb94f" cx="48" cy="41" r="10.500"/>
+</svg>

@@ -1,0 +1,17 @@
+[Unit]
+Description=3D Virtual Office
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=office
+WorkingDirectory=/srv/office
+ExecStart=/srv/office/office
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/srv/office
+ProtectHome=true
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target

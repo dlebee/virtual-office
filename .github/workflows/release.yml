@@ -295,26 +295,27 @@ jobs:
         with: {name: release-windows, path: dist/*, if-no-files-found: error}
 
   server:
-    name: Server (Linux)
-    runs-on: ubuntu-latest
+    name: Server with LiveKit (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }} # each is tried on its own kind of processor
     needs: [version, test]
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
       - *go
       - name: Build and package
-        run: |
-          set -euo pipefail
-          dir="office-server-$VERSION-linux-amd64"
-          mkdir -p dist "build/$dir"
-          (cd server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "../build/$dir/office" .)
-          # Not office.yaml: that one has the names and email addresses of a real office.
-          cp server/.env.example "build/$dir/"
-          tar -C build -czf "dist/$dir.tar.gz" "$dir"
+        run: packaging/server/build-server.sh "$VERSION" dist "$ARCH"
+      - name: Start it, and ask for its version
+        run: packaging/server/test-server.sh "$VERSION" dist/*.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: {name: release-server, path: dist/*, if-no-files-found: error}
+        with: {name: 'release-server-${{ matrix.arch }}', path: dist/*, if-no-files-found: error}
 
   linux:
     name: Linux app (${{ matrix.arch }})

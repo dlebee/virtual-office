@@ -62,7 +62,7 @@ func run() error {
 
 	command, profile := findBrowser(folder)
 	if command == "" {
-		tell("Office needs a browser for its window. Install Google Chrome or Chromium, then start Office again.")
+		tell("3D Virtual Office needs a browser for its window. Install Google Chrome or Chromium, then start it again.")
 		return errors.New("no browser found")
 	}
 	if err := prepareProfile(profile); err != nil {
@@ -101,7 +101,7 @@ func run() error {
 				offices.add(link)
 			}
 			// Nobody can bring a browser's window to the front, but a click on a notification does.
-			offices.send("notify", map[string]any{"title": "Office is open already", "body": "Click here to see it."})
+			offices.send("notify", map[string]any{"title": "3D Virtual Office is open already", "body": "Click here to see it."})
 		}
 	}()
 	if link != "" {
@@ -166,7 +166,7 @@ func onlyOurs(site http.Handler, ticket string) http.Handler {
 			default:
 			}
 		}
-		http.Error(w, "This page is only for the window of the Office app.", http.StatusForbidden)
+		http.Error(w, "This page is only for the window of the 3D Virtual Office app.", http.StatusForbidden)
 	})
 }
 

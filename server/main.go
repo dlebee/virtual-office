@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -182,7 +183,13 @@ func startMedia(ctx context.Context, port int, key, secret string) (<-chan error
 	if ip := env("OFFICE_MEDIA_IP", ""); ip != "" {
 		config += ", node_ip: " + strconv.Quote(ip)
 	}
-	child := exec.CommandContext(ctx, "livekit-server")
+	program := "livekit-server"
+	if self, err := os.Executable(); err == nil { // the one that came with us, before any other
+		if beside := filepath.Join(filepath.Dir(self), program); exists(beside) {
+			program = beside
+		}
+	}
+	child := exec.CommandContext(ctx, program)
 	child.Env = append(os.Environ(), "LIVEKIT_CONFIG="+config+"}\n")
 	child.Stderr = os.Stderr
 	child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // Ctrl+C reaches it through us
@@ -194,6 +201,11 @@ func startMedia(ctx context.Context, port int, key, secret string) (<-chan error
 	ended := make(chan error, 1)
 	go func() { ended <- fmt.Errorf("the video server stopped: %v", child.Wait()) }()
 	return ended, nil
+}
+
+func exists(file string) bool {
+	info, err := os.Stat(file)
+	return err == nil && !info.IsDir()
 }
 
 func env(name, fallback string) string {

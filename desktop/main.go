@@ -26,7 +26,7 @@ func main() {
 	showVersion := flag.Bool("version", false, "print the version")
 	flag.Parse()
 	if *showVersion {
-		fmt.Println("Office", version)
+		fmt.Println("3D Virtual Office", version)
 		return
 	}
 	if !canStart() {

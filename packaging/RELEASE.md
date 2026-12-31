@@ -10,7 +10,7 @@ The tag must be on `main`. `.github/workflows/release.yml` then tests, builds, s
 - Windows: an MSI for x64 and one for arm64, signed. If WebView2 is missing, the installer gets it from Microsoft.
 - Linux: a `.deb` for amd64 and one for arm64, not signed. Ubuntu 22.04 or later, Debian 12 or later. The window is
   one of an installed Chrome or Chromium.
-- The server for Linux amd64, and `SHA256SUMS.txt` for all files.
+- The server for Linux, amd64 and arm64, with LiveKit in it, and `SHA256SUMS.txt` for all files.
 
 A tag like `v0.2.0-rc.1` makes a pre-release. That one is built even when the signing below isn't set up, so start with
 it. A real release without signing stops.
@@ -90,5 +90,5 @@ or an own apt repository, where apt does check.
 ```sh
 packaging/build-client.sh 0.0.1
 packaging/macos/build-app.sh 0.0.1 build
-packaging/macos/build-dmg.sh build/Office.app build/Office.dmg   # works on this Mac, not signed for others
+packaging/macos/build-dmg.sh "build/3D Virtual Office.app" build/3D-Virtual-Office.dmg   # works on this Mac, not signed for others
 ```

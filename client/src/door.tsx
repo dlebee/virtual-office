@@ -194,7 +194,7 @@ export function Door() {
         {warn && <p class="open" role="alert"><b>This connection is not encrypted (http).</b> Others on the network could see who is there and get into the office. Only go on if you trust the network.</p>}
         <button class="gold" disabled={busy}>{busy ? 'Checking…' : warn ? 'Go on without encryption' : 'Continue'}</button>
         <p class="problem" role="status">{notice}</p>
-        {version && <small class="version">Office {version}</small>}
+        {version && <small class="version">3D Virtual Office {version}</small>}
       </form>
     )
   }
