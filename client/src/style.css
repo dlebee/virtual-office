@@ -110,6 +110,9 @@ nav .gold { display: flex; align-items: center; gap: 7px; height: 44px; }
 .call-provider[data-provider=meet] { background: #12634e; }
 .notice { background: var(--ink); color: #fff; }
 .popup { width: 330px; padding: 16px; border-radius: 16px; background: #fff; box-shadow: 0 6px 24px #1b2a4133; }
+.door-settings { position: fixed; z-index: 10; right: 14px; top: 14px; display: grid; justify-items: end; gap: 8px; }
+.danger { color: #b0463a; border-color: #b0463a; }
+.popup .danger svg { vertical-align: -3px; }
 .popup, .popup form { display: grid; gap: 12px; }
 .invitation { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 16px; background: #fff; box-shadow: 0 6px 24px #1b2a4133; }
 

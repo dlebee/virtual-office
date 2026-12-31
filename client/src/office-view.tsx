@@ -1,4 +1,4 @@
-import { PersonStanding, Armchair, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
+import { PersonStanding, Armchair, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, Settings, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { looksOf } from './avatars'
 import { directChannel, show, shown, unread, unreadCount } from './chat'
@@ -16,6 +16,7 @@ import { areaAt, toOffset, areaName, fromOffset, layOut, type Plan, sizeName, sp
 import { JUMP, keys, watchReactions } from './reactions'
 import { Scene, type MapTarget, type Sign } from './scene'
 import type { Session } from './server'
+import { OfficeSettings } from './settings'
 import { scrolled } from './side-by-side'
 import { type Action, ReactionWheel, Wheel } from './wheel'
 import { areaOf, type Config, type ExtraSpot, type Person } from './types'
@@ -133,7 +134,7 @@ export function OfficeView({ session }: { session: Session }) {
   const [chosen, setChosen] = useState('') // whom to do something with
   const [following, setFollowing] = useState('')
   const [reacting, setReacting] = useState(false)
-  const [popup, setPopup] = useState<Kind | 'places' | 'meeting' | 'avatar' | 'guests'>()
+  const [popup, setPopup] = useState<Kind | 'places' | 'meeting' | 'avatar' | 'guests' | 'settings'>()
   const now = state.value
   const layout = JSON.stringify([now?.shared ?? [], (now?.extra ?? []).map((s) => ({ ...s, until: 0 }))]) // only when it looks different
   const plan = useMemo(() => layOut(config, ...(JSON.parse(layout) as [string[], ExtraSpot[]])), [config, layout])
@@ -377,6 +378,7 @@ export function OfficeView({ session }: { session: Session }) {
           {(popup === 'audioinput' || popup === 'audiooutput' || popup === 'videoinput') && <DeviceMenu kind={popup} close={close} />}
           {popup === 'places' && mine && <Places config={config} plan={plan} mine={mine} add={open('meeting')} close={close} />}
           {popup === 'meeting' && mine && <AddMeeting config={config} here={mine.area} close={close} areas={plan.areas.map((a) => a.id)} />}
+          {popup === 'settings' && <OfficeSettings close={close} />}
           {popup === 'guests' && <GuestList session={session} close={close} />}
           {(notice.value || !mine) && <p class="notice" role="status">{notice.value || 'Walking in…'}</p>}
           {mine && <p class="where">
@@ -434,6 +436,7 @@ export function OfficeView({ session }: { session: Session }) {
             <IconButton label="Copy invitation" icon={LinkIcon} onClick={() => navigator.clipboard.writeText(session.server).then(
               () => { notice.value = session.you.email ? 'Copied. They sign in with Google.' : session.you.guest ? 'Copied.' : 'Copied. Tell them the password separately.' },
               () => { notice.value = `Could not copy. The address is ${session.server}` })} />
+            <IconButton label="Office settings" icon={Settings} onClick={open('settings')} />
             <IconButton label="Leave the office" icon={LogOut} onClick={leave} />
           </nav>}
         </footer>

@@ -50,8 +50,8 @@ function Permissions({ pkg }: { pkg: Package }) {
 
 function Chart({ move, label }: { move: Move; label: string }) {
   const { cex, dex } = lines(move, 180, 40)
-  return <svg viewBox="-3 -3 186 46" aria-label={label} fill="none" stroke-width="2.5" stroke-linejoin="round">
-    <path d={dex} stroke={lineColors.dex} /><path d={cex} stroke={lineColors.cex} />
+  return <svg viewBox="-3 -3 186 46" aria-label={label} fill="none" stroke-linejoin="round">
+    <path d={dex} stroke={lineColors.dex} stroke-width="5" /><path d={cex} stroke={lineColors.cex} stroke-width="1.75" />
   </svg>
 }
 

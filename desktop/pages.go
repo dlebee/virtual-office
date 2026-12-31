@@ -237,8 +237,6 @@ func (s *site) railCall(ctx context.Context, what string, body []byte) (any, err
 		s.show(id)
 	case "sideBySide":
 		s.sideBySide(id != 0)
-	case "remove":
-		s.remove(id)
 	default:
 		return nil, errors.New("no such call: " + what)
 	}
@@ -292,6 +290,8 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 		s.show(o.ID)
 	case "touched":
 		s.touch(o)
+	case "remove":
+		s.remove(o.ID)
 	case "startCall":
 		return s.startCall(o), nil
 	case "callEnded":

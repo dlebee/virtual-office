@@ -77,14 +77,17 @@ await test(240 + LONG, async () => {
   await until('both offices are back without signing in', async () => (await ana.rail()).filter((o) => o.connected).length === 2)
   step('a restart walks into both offices again')
 
-  const remove = async (answer) => {
-    await ana.run(0, () => document.querySelector('[data-office="South"] .remove').click())
-    await ana.run(0, (answer) => document.querySelector(`#ask button[value="${answer}"]`).click(), answer)
+  const press = async (text) => {
+    await ana.run(anaSouth, (text) => [...document.querySelectorAll('button')].find((b) => (b.ariaLabel ?? b.textContent).trim() === text).click(), text)
+    await wait(200)
   }
-  await remove('')
+  await press('Office settings')
+  await press('Remove this office…')
+  await press('Keep it')
   await wait(500)
   assert.equal((await ana.rail()).length, 2)
-  await remove('remove')
+  await press('Remove this office…')
+  await press('Remove')
   await until('South is gone', async () => (await ana.rail()).map((o) => o.name).join() === 'North')
   assert.throws(() => statSync(join(temp, 'Ana', `${anaSouth}.json`)))
   step('removing an office asks first, and forgets its sign-in')

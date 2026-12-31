@@ -13,8 +13,6 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; padding: 0; 
 .dot { position: absolute; left: 44px; top: 32px; width: 13px; height: 13px; border-radius: 50%; border: 2px solid #1b2a41; background: #58b957; }
 .badge { position: absolute; left: 40px; top: -5px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: #e5533f; font-size: 11px; line-height: 19px; text-align: center; }
 .live { margin-top: 9px; padding: 3px 6px; border-radius: 6px; background: #e5533f; font-size: 10px; letter-spacing: 0.06em; }
-.remove { position: absolute; left: 4px; top: -5px; width: 19px; height: 19px; border-radius: 50%; background: #4a5a74; opacity: 0; }
-.office:hover .remove, .remove:focus-visible { opacity: 1; }
 #add { display: block; margin: 0 auto; background: #34455f; font-size: 24px; font-weight: 400; }
 #add:hover { background: #4a5a74; }
 #together { display: grid; place-items: center; width: 44px; height: 34px; margin: 0 auto 14px; border-radius: 10px; opacity: 0.75; }
@@ -32,8 +30,3 @@ iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: #faf7f0; }
 .together .shown { position: relative; inset: auto; flex: 1 0 480px; }
 .together .shown .title { display: block; border-bottom: 3px solid transparent; }
 .together .active .title { border-color: #e0a93b; }
-dialog { max-width: 340px; padding: 22px; border: 0; border-radius: 14px; background: #faf7f0; color: #1b2a41; line-height: 1.4; }
-dialog::backdrop { background: #1b2a4199; }
-dialog p { margin: 0 0 18px; font-weight: 400; }
-dialog button { padding: 10px 16px; border-radius: 9px; background: #1b2a4118; }
-dialog button[value='remove'] { background: #e5533f; color: #fff; }

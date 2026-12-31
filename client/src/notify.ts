@@ -51,6 +51,9 @@ export type Shell = {
   /** Optional: somebody clicks in this office while they are next to each other. It gets the keys. */
   touched?(): void
 
+  /** Optional: takes this office off the list, with its sign-in. The page goes away. The client has asked first. */
+  remove?(): void
+
   // And these take a function, once, which the shell calls:
 
   /**

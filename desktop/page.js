@@ -49,7 +49,7 @@
     window.rail = {
       addressOf: (id) => 'PAGE_ADDRESS'.replace('ID', id),
       onOffices: on('offices'), onReload: on('reload'),
-      show: (id) => void call('show', id), remove: (id) => void call('remove', id), add: () => void call('add'),
+      show: (id) => void call('show', id), add: () => void call('add'),
       sideBySide: (on) => void call('sideBySide', Number(on)),
     };
     return;
@@ -76,6 +76,7 @@
     openMeet: (name) => call('openMeet', name),
     startCall: () => call('startCall'),
     callEnded: () => void call('callEnded'),
+    remove: () => void call('remove').catch(() => {}), // the page is gone before the answer
     signInWithGoogle: (ask) => call('signInWithGoogle', ask),
     farther: () => void call('farther'), closer: () => void call('closer'), touched: () => void call('touched'),
     onHere: on('here'), onIdle: on('idle'), onOpen: on('open'), onEndCall: on('endCall'), onJoin: on('join'),

@@ -25,7 +25,7 @@ export function boardAt(id: string, position: Offset, name: string, rows: Row[],
   } else {
     for (const [text, x, color] of [['Exchange', 610, lineColors.cex], ['DEX', 842, lineColors.dex]] as const) {
       c.fillStyle = color
-      c.fillRect(x - 44, 50, 34, 8)
+      c.fillRect(x - 44, text === 'DEX' ? 48 : 52, 34, text === 'DEX' ? 12 : 4)
       label(text, x, 66, 34)
     }
     for (const [i, title] of ['Token', '24h', '7d', 'USD'].entries()) label(title, [32, 232, 482, 732][i], 158, 34, '#687768')
@@ -42,10 +42,10 @@ export function boardAt(id: string, position: Offset, name: string, rows: Row[],
         const paths = lines(move, 218, 68)
         c.save()
         c.translate(x, y + 68)
-        c.lineWidth = 5
         c.lineJoin = 'round'
         for (const which of ['dex', 'cex'] as const) {
           c.strokeStyle = lineColors[which]
+          c.lineWidth = which === 'dex' ? 12 : 4
           c.stroke(new Path2D(paths[which]))
         }
         c.restore()

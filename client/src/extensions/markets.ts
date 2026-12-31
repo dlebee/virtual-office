@@ -170,7 +170,7 @@ export const signed = (n?: number) => (n == null ? '—' : plain(n) + '%')
 export const moved = (n?: number) => (n == null ? '—' : (n >= 0 ? '▲ ' : '▼ ') + Math.abs(n).toFixed(1) + '%')
 export const dollars = (n?: number) => (n == null ? '—' : '$' + n.toLocaleString('en-US', n >= 10000 ? { maximumFractionDigits: 0 } : n >= 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { minimumSignificantDigits: 4, maximumSignificantDigits: 4 }))
 export const changeColor = (n?: number) => (n == null ? '#737865' : n < 0 ? '#b0463a' : '#137350')
-export const lineColors = { cex: '#2e7093', dex: '#e08a1e' }
+export const lineColors = { cex: '#1257d6', dex: '#ff9d2e' } // the DEX is drawn wider, below the exchange, so both show where they are the same
 
 /** Both lines of a chart, in one scale so they can be compared. */
 export function lines(move: Move, width: number, height: number) {

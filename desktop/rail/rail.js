@@ -33,20 +33,7 @@ function row(office, i) {
   if (office.connected) item.append(make('i', 'dot'));
   if (office.unread > 0) item.append(make('b', 'badge', office.unread > 99 ? '99+' : String(office.unread)));
   if (office.inCall) item.append(make('span', 'live', 'LIVE'));
-  const remove = make('button', 'remove', '×');
-  remove.title = `Remove ${name}…`;
-  remove.setAttribute('aria-label', `Remove ${name}`);
-  remove.onclick = () => ask(office.id, name);
-  item.append(remove);
   return item;
-}
-
-const dialog = document.getElementById('ask');
-function ask(id, name) {
-  dialog.querySelector('p').textContent = `Remove ${name}? You leave it, and this computer forgets how to sign in.`;
-  dialog.returnValue = '';
-  dialog.onclose = () => { if (dialog.returnValue === 'remove') window.rail.remove(id); };
-  dialog.showModal();
 }
 
 // Every office is a page of its own that keeps running behind the others. It never moves in the document, or it starts again.
