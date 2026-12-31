@@ -11,9 +11,15 @@ extern void meetInChrome(char *address);
 @property(strong) NSButton *size;
 @property(copy) NSString *address;
 @property BOOL small;
+@property int grip; // which edges somebody holds; MOVE is the bar
+@property NSPoint from;
+@property NSRect held;
 @end
 
-static const CGFloat RAIL = 68, BAR = 40;
+static const CGFloat RAIL = 68, BAR = 40, EDGE = 7, CORNER = 18;
+static const NSSize LEAST = {330, 240};
+enum { LEFT = 1, RIGHT = 2, BOTTOM = 4, TOP = 8, MOVE = 16 };
+static NSString *const PLACE = @"meetSmall"; // how the small one was left: from the right, from below, width, height
 static MeetPanel *panel;
 static void shutPanel(void);
 
@@ -68,12 +74,92 @@ static BOOL within(NSString *host, NSString *domain) {
 	return self;
 }
 
-- (void)place { // the buttons of the office below it stay free
-	NSRect all = self.superview.bounds;
-	NSRect at = NSMakeRect(RAIL + 14, 104, NSWidth(all) - RAIL - 28, NSHeight(all) - 104 - 14);
-	if (self.small) at = NSMakeRect(NSMaxX(at) - 460, 104, 460, 340);
-	if (self.superview.isFlipped) at.origin.y = NSHeight(all) - NSMaxY(at);
+// Everything here counts from the bottom left.
+- (void)put:(NSRect)at {
+	if (self.superview.isFlipped) at.origin.y = NSHeight(self.superview.bounds) - NSMaxY(at);
 	self.frame = at;
+}
+
+- (void)place { // the buttons of the office below it stay free
+	NSSize all = self.superview.bounds.size;
+	if (!self.small) return [self put:NSMakeRect(RAIL + 14, 104, all.width - RAIL - 28, all.height - 104 - 14)];
+	NSRect kept = NSMakeRect(14, 104, 460, 340);
+	NSString *was = [NSUserDefaults.standardUserDefaults stringForKey:PLACE];
+	if (was) kept = NSRectFromString(was);
+	CGFloat width = MIN(MAX(kept.size.width, LEAST.width), all.width - RAIL), height = MIN(MAX(kept.size.height, LEAST.height), all.height);
+	CGFloat x = all.width - kept.origin.x - width;
+	[self put:NSMakeRect(MAX(RAIL, MIN(x, all.width - width)), MAX(0, MIN(kept.origin.y, all.height - height)), width, height)];
+}
+
+// The small one goes where somebody drags its bar, and gets another size at every edge and corner.
+- (int)gripAt:(NSPoint)p {
+	NSSize size = self.bounds.size;
+	if (!self.small || !NSPointInRect(p, self.bounds)) return 0;
+	BOOL left = p.x < EDGE, right = p.x > size.width - EDGE, bottom = p.y < EDGE, top = p.y > size.height - EDGE;
+	if (left || right || bottom || top) { // a corner reaches further along the edges
+		left = p.x < CORNER; right = p.x > size.width - CORNER; bottom = p.y < CORNER; top = p.y > size.height - CORNER;
+		return (left ? LEFT : 0) | (right ? RIGHT : 0) | (bottom ? BOTTOM : 0) | (top ? TOP : 0);
+	}
+	return p.y > size.height - BAR ? MOVE : 0;
+}
+
+- (NSView *)hitTest:(NSPoint)point {
+	NSView *hit = [super hitTest:point];
+	if (!hit) return nil;
+	int grip = [self gripAt:[self convertPoint:point fromView:self.superview]];
+	return grip && !(grip == MOVE && [hit isKindOfClass:NSButton.class]) ? self : hit;
+}
+
+- (BOOL)mouseDownCanMoveWindow { return NO; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+
+- (void)mouseDown:(NSEvent *)event {
+	self.grip = [self gripAt:[self convertPoint:event.locationInWindow fromView:nil]];
+	self.from = event.locationInWindow;
+	self.held = self.frame;
+	if (self.superview.isFlipped) self.held = NSOffsetRect(self.held, 0, NSHeight(self.superview.bounds) - NSMaxY(self.held) - NSMinY(self.held));
+}
+
+- (void)mouseDragged:(NSEvent *)event {
+	if (!self.grip) return;
+	NSSize all = self.superview.bounds.size;
+	CGFloat dx = event.locationInWindow.x - self.from.x, dy = event.locationInWindow.y - self.from.y;
+	CGFloat left = NSMinX(self.held), right = NSMaxX(self.held), bottom = NSMinY(self.held), top = NSMaxY(self.held);
+	if (self.grip == MOVE) {
+		dx = MAX(RAIL - left, MIN(dx, all.width - right));
+		dy = MAX(-bottom, MIN(dy, all.height - top));
+		left += dx; right += dx; bottom += dy; top += dy;
+	}
+	if (self.grip & LEFT) left = MAX(RAIL, MIN(left + dx, right - LEAST.width));
+	if (self.grip & RIGHT) right = MIN(all.width, MAX(right + dx, left + LEAST.width));
+	if (self.grip & BOTTOM) bottom = MAX(0, MIN(bottom + dy, top - LEAST.height));
+	if (self.grip & TOP) top = MIN(all.height, MAX(top + dy, bottom + LEAST.height));
+	[self put:NSMakeRect(left, bottom, right - left, top - bottom)];
+	[NSUserDefaults.standardUserDefaults setObject:NSStringFromRect(NSMakeRect(all.width - right, bottom, right - left, top - bottom)) forKey:PLACE];
+}
+
+- (void)mouseUp:(NSEvent *)event { self.grip = 0; }
+
+- (void)updateTrackingAreas {
+	[super updateTrackingAreas];
+	for (NSTrackingArea *area in self.trackingAreas) [self removeTrackingArea:area];
+	[self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect options:NSTrackingMouseMoved | NSTrackingCursorUpdate | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect owner:self userInfo:nil]];
+}
+
+- (void)cursorUpdate:(NSEvent *)event { [self mouseMoved:event]; }
+
+- (void)mouseMoved:(NSEvent *)event {
+	NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+	int grip = [self gripAt:p];
+	if (!grip || grip == MOVE) {
+		if (p.y > self.bounds.size.height - BAR) [NSCursor.arrowCursor set]; // the page has its own
+		return;
+	}
+	if (@available(macOS 15.0, *)) { // with an arrow for the corners
+		NSCursorFrameResizePosition at = (grip & LEFT ? NSCursorFrameResizePositionLeft : 0) | (grip & RIGHT ? NSCursorFrameResizePositionRight : 0) | (grip & TOP ? NSCursorFrameResizePositionTop : 0) | (grip & BOTTOM ? NSCursorFrameResizePositionBottom : 0);
+		[[NSCursor frameResizeCursorFromPosition:at inDirections:NSCursorFrameResizeDirectionsAll] set];
+	} else if (grip & (LEFT | RIGHT)) [NSCursor.resizeLeftRightCursor set];
+	else [NSCursor.resizeUpDownCursor set];
 }
 
 - (void)resizeWithOldSuperviewSize:(NSSize)old { [self place]; }
