@@ -27,7 +27,9 @@ spec:
         - "{port: 7880, logging: {level: warn}, rtc: {tcp_port: 7895, udp_port: 7896, use_external_ip: true}}"
     env:
       - { name: LIVEKIT_KEYS, valueFrom: { secretKeyRef: { name: livekit, key: keys } } }
-    resources: { requests: { cpu: 1, memory: 1Gi } }
+    resources: # the limits keep a busy one from taking what the office on the same host needs
+      requests: { cpu: 1, memory: 1Gi }
+      limits: { cpu: 4, memory: 2Gi }
     ports:
       - { name: setup, port: 7880 }
       - { name: media-tcp, port: 7895 } # not those of the office's own LiveKit, which may be on the same host
