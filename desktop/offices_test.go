@@ -82,3 +82,38 @@ func TestSideBySide(t *testing.T) {
 	s.remove(south.ID)
 	is("removing one", "sh lo", "")
 }
+
+// Two offices can have different accounts in Google Meet, also after a restart.
+func TestEveryOfficeHasItsOwnGoogle(t *testing.T) {
+	folder := t.TempDir()
+	s, err := openOffices(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gone []string
+	s.forget = func(profile string) { gone = append(gone, profile) }
+	enter := func(o *office, name, server string) { s.report(o, report{Name: &name, Server: server}) }
+	a := s.list[0]
+	enter(a, "A", "https://a.example")
+	s.add("")
+	b := s.active
+	enter(b, "B", "https://b.example")
+	one, two := s.profileOf(a), s.profileOf(b)
+	if one == two || len(one) != 36 || s.profileOf(a) != one {
+		t.Fatal(one, two)
+	}
+	again, err := openOffices(folder)
+	if err != nil || again.profileOf(again.list[0]) != one || again.profileOf(again.list[1]) != two {
+		t.Fatal("it should stay after a restart", err)
+	}
+	enter(a, "", "")
+	enter(a, "A", "https://a.example")
+	if s.profileOf(a) != one || len(gone) != 0 {
+		t.Error("signing in again should not change it")
+	}
+	enter(a, "C", "https://c.example")
+	s.remove(b.ID)
+	if s.profileOf(a) == one || strings.Join(gone, " ") != one+" "+two {
+		t.Error("those of other offices should be gone:", gone)
+	}
+}

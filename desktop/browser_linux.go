@@ -77,12 +77,14 @@ func run() error {
 	windowHost = fmt.Sprintf("%s:%d", pageHost, port)
 	pageAddress = fmt.Sprintf("http://ID.%s/", windowHost)
 
+	meetFolder := func(id string) string { return profile + "-meet-" + id } // where this browser can write
+	offices.forget = func(id string) { _ = os.RemoveAll(meetFolder(id)) }
 	site := newSite(offices)
 	site.notify = func(o *office, title, body, channel string) {
 		offices.send("notify", map[string]any{"title": title, "body": body, "office": o.ID, "channel": channel})
 	}
-	site.openMeet = func(address string, _ func()) error { // a window of its own, in the browser and with the accounts that the person uses
-		if start(exec.Command(command, "--app="+address)) == nil {
+	site.openMeet = func(address, id string, _ func()) error { // a window of its own, where every office has its own Google account
+		if start(exec.Command(command, ofMeet(address, meetFolder(id))...)) == nil {
 			return nil
 		}
 		return exec.Command("xdg-open", address).Run()

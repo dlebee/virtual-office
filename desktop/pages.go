@@ -98,8 +98,8 @@ type site struct {
 	*offices
 	coming     map[*office]*page // the nil office is the rail
 	notify     func(o *office, title, body, channel string)
-	openMeet   func(address string, left func()) error // left is for who leaves it there
-	closeMeet  func()                                  // nil if it is not in our window
+	openMeet   func(address, profile string, left func()) error // left is for who leaves it there
+	closeMeet  func()                                           // nil if it is not in our window
 	meetOf     *office
 	google     func(ctx context.Context, client, nonce string, meet bool) (google.Answer, error)
 	stopGoogle context.CancelFunc // of the last one that asked
@@ -330,7 +330,7 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 		s.meetOf = o
 		s.mu.Unlock()
 		context.AfterFunc(page.ctx, func() { s.endMeet(o) })
-		return nil, s.openMeet("https://meet.google.com/"+name, func() { page.send("endCall", "you closed Google Meet") })
+		return nil, s.openMeet("https://meet.google.com/"+name, s.profileOf(o), func() { page.send("endCall", "you closed Google Meet") })
 	case "closeMeet":
 		s.endMeet(o)
 	case "signInWithGoogle":

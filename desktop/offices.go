@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -22,6 +23,8 @@ type office struct {
 	Name   string `json:"name"` // empty until somebody signed in
 	Server string `json:"server"`
 	Image  string `json:"image,omitempty"` // a small PNG as a data address, for the rail
+	// Where the browser for Google Meet keeps its sign-in. Every office has its own, so two can have different accounts.
+	Profile string `json:"profile,omitempty"`
 
 	page      *page
 	loaded    bool
@@ -45,7 +48,8 @@ type here struct {
 
 type offices struct {
 	folder  string
-	changed func() // called after every change, without the lock
+	changed func()               // called after every change, without the lock
+	forget  func(profile string) // of an office that is gone, or is another one now
 
 	calls sync.Mutex // one office at a time gets the microphone
 
@@ -68,7 +72,7 @@ func openOffices(folder string) (*offices, error) {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return nil, err
 	}
-	s := &offices{folder: folder, rail: newPage(), changed: func() {}}
+	s := &offices{folder: folder, rail: newPage(), changed: func() {}, forget: func(string) {}}
 	var was saved
 	if data, err := os.ReadFile(s.file("offices")); err == nil {
 		if err := json.Unmarshal(data, &was); err != nil {
@@ -221,6 +225,8 @@ func (s *offices) add(link string) {
 }
 
 func (s *offices) remove(id int) {
+	profile := ""
+	defer func() { s.forgetProfile(profile) }()
 	s.update(func() {
 		i := slices.IndexFunc(s.list, func(o *office) bool { return o.ID == id })
 		if i < 0 {
@@ -229,6 +235,7 @@ func (s *offices) remove(id int) {
 		o := s.list[i]
 		o.callEnded()
 		o.page.gone()
+		profile = o.Profile
 		s.list = slices.Delete(s.list, i, i+1)
 		_ = os.Remove(s.file(id))
 		if len(s.list) == 0 {
@@ -266,8 +273,13 @@ type report struct {
 }
 
 func (s *offices) report(o *office, r report) {
+	profile := ""
+	defer func() { s.forgetProfile(profile) }()
 	s.update(func() {
 		if r.Name != nil {
+			if o.Server != "" && r.Server != "" && r.Server != o.Server {
+				profile, o.Profile = o.Profile, ""
+			}
 			o.Name, o.Server = *r.Name, r.Server
 		}
 		if r.Image != nil && isPicture(*r.Image) {
@@ -275,6 +287,26 @@ func (s *offices) report(o *office, r report) {
 		}
 		o.connected, o.unread = r.Connected, r.Unread
 	})
+}
+
+// profileOf makes one the first time.
+func (s *offices) profileOf(o *office) (profile string) {
+	s.update(func() {
+		if o.Profile == "" {
+			id := make([]byte, 16)
+			_, _ = rand.Read(id)                            // never fails
+			id[6], id[8] = id[6]&0x0f|0x40, id[8]&0x3f|0x80 // a UUID, as macOS wants
+			o.Profile = fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+		}
+		profile = o.Profile
+	})
+	return profile
+}
+
+func (s *offices) forgetProfile(profile string) {
+	if profile != "" {
+		s.forget(profile)
+	}
 }
 
 func (o *office) callEnded() {

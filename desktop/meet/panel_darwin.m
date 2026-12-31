@@ -35,7 +35,7 @@ static BOOL within(NSString *host, NSString *domain) {
 	return button;
 }
 
-- (instancetype)initWithAddress:(NSString *)address {
+- (instancetype)initWithAddress:(NSString *)address profile:(NSString *)profile {
 	self = [super initWithFrame:NSMakeRect(0, 0, 800, 600)];
 	self.address = address;
 	self.wantsLayer = YES;
@@ -49,8 +49,9 @@ static BOOL within(NSString *host, NSString *domain) {
 	NSString *safari = [NSBundle bundleWithPath:@"/Applications/Safari.app"].infoDictionary[@"CFBundleShortVersionString"] ?: @"18.0";
 	configuration.applicationNameForUserAgent = [NSString stringWithFormat:@"Version/%@ Safari/605.1.15", safari];
 	configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
-	if (@available(macOS 14.0, *)) // apart from the offices; who signs in to Google here stays signed in
-		configuration.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier:[[NSUUID alloc] initWithUUIDString:@"6B0C1F0E-3B0B-4C39-9A53-0E5B8C6D7A11"]];
+	NSUUID *own = [[NSUUID alloc] initWithUUIDString:profile];
+	if (@available(macOS 14.0, *)) // every office has its own; who signs in to Google here stays signed in
+		if (own) configuration.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier:own];
 	self.page = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:configuration];
 	self.page.navigationDelegate = self;
 	self.page.UIDelegate = self;
@@ -226,14 +227,27 @@ static void shutPanel(void) {
 
 @end
 
-void openMeet(void *window, const char *address) {
+void openMeet(void *window, const char *address, const char *profile) {
 	NSString *text = @(address);
 	if (panel && [panel.address isEqualToString:text]) return; // it is there
 	shutPanel();
-	panel = [[MeetPanel alloc] initWithAddress:text];
+	panel = [[MeetPanel alloc] initWithAddress:text profile:@(profile)];
 	NSView *all = ((__bridge NSWindow *)window).contentView;
 	[all addSubview:panel positioned:NSWindowAbove relativeTo:nil];
 	[panel place];
 }
 
 void shutMeet(void) { shutPanel(); }
+
+void forgetMeet(const char *profile) {
+	NSUUID *own = [[NSUUID alloc] initWithUUIDString:@(profile)];
+	if (@available(macOS 14.0, *)) {
+		if (!own) return;
+		// Its content goes at once. The store itself only can when nothing uses it any more.
+		[[WKWebsiteDataStore dataStoreForIdentifier:own] removeDataOfTypes:WKWebsiteDataStore.allWebsiteDataTypes modifiedSince:NSDate.distantPast completionHandler:^{
+			dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+				[WKWebsiteDataStore removeDataStoreForIdentifier:own completionHandler:^(NSError *error) { if (error) NSLog(@"an empty store of Google Meet stays: %@", error.localizedDescription); }];
+			});
+		}];
+	}
+}

@@ -9,16 +9,18 @@ import (
 )
 
 // showMeet puts Google Meet over the office, in the same window. Who wants it in Chrome can move it there.
-func showMeet(app *application.App, window *application.WebviewWindow) (open func(address string, left func()) error, shut func()) {
+func showMeet(app *application.App, window *application.WebviewWindow) (open func(address, profile string, left func()) error, shut func(), forget func(profile string)) {
 	inChrome := func(address string) {
 		if chromeWindow(address) != nil {
 			_ = app.Browser.OpenURL(address)
 		}
 	}
-	return func(address string, left func()) error {
-			application.InvokeSync(func() { meet.Open(window.NativeWindow(), address, left, inChrome) })
+	return func(address, profile string, left func()) error {
+			application.InvokeSync(func() { meet.Open(window.NativeWindow(), address, profile, left, inChrome) })
 			return nil
 		}, func() {
 			application.InvokeAsync(meet.Shut)
+		}, func(profile string) {
+			application.InvokeAsync(func() { meet.Forget(profile) })
 		}
 }
