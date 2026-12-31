@@ -43,6 +43,9 @@ when everyone leaves.
 notifications, but only one at a time has the camera and the microphone. Cmd+1 to Cmd+9 (Ctrl elsewhere) change
 between them. On a Mac, closing the window ends your call, and messages still arrive.
 
+**Looking.** Drag to move the map and scroll to get closer. Z and X turn it, V looks from above or from low; or drag with Shift.
+The buttons at the right do the same.
+
 **Walking.** WASD or the arrow keys, with Shift to run and Space to jump. Stop on a meeting spot to join it and sit down.
 
 ## Settings

@@ -38,7 +38,7 @@ export function reacted(person: string, id: string) {
 }
 
 const STORED = 'office.keys'
-const RESERVED = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyE', 'Escape', 'Enter', 'Tab', 'Space']
+const RESERVED = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyF', 'KeyE', 'KeyZ', 'KeyX', 'KeyV', 'Escape', 'Enter', 'Tab', 'Space']
 export const isReserved = (code: string) => RESERVED.includes(code) || code.startsWith('Arrow') || /^(Shift|Control|Alt|Meta)/.test(code)
 
 /** The key of each reaction, by its code. This computer remembers changes. */

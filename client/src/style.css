@@ -92,6 +92,7 @@ section { display: grid; gap: 5px; }
 .pair { display: flex; align-items: flex-end; }
 .pair .small { margin-left: -12px; margin-bottom: -4px; }
 
+.view { position: absolute; right: 14px; top: 50%; translate: 0 -50%; display: grid; gap: 8px; z-index: 100; }
 footer { position: absolute; left: 0; right: 0; bottom: 14px; display: grid; justify-items: center; gap: 8px; pointer-events: none; z-index: 200; }
 footer > * { pointer-events: auto; }
 nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }

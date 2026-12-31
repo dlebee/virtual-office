@@ -35,6 +35,7 @@ const KEYS: Record<string, [ahead: number, right: number]> = {
 const PERSON = 0.95 // how close two people get
 const RUGS = ['#d9806c', '#6fae9b', '#e0a93b', '#a08ab8', '#5b9bd0', '#7f9648']
 const PATIENCE = 0.6 // seconds
+const TILTS = [0.28, 0.72, 1.1] // of the view, from straight down: from above, as usual, from low
 const NEAR_SEAT = 1.2 // units; whoever stops this close to a sofa or a bench sits down
 const ON_DESKS = ['lamp', 'books', 'plant', 'cactus', 'duck', 'globe', 'picture', 'headphones', 'rocket', 'blocks']
 const DESK_PLACES = [[-0.74, 0.18], [0.76, 0.2], [-0.72, -0.18]]
@@ -113,6 +114,10 @@ export class Scene {
   figures: Figure[] = [] // where everybody should be
   private goal?: { at: THREE.Vector3; far: number }
   private focused?: string
+  /** From where we look at the map: around it, and from straight down. It stays when we go somewhere. */
+  private readonly view = { turn: 0, tilt: TILTS[1] }
+  private turning = false
+  private lettered = NaN // the turn that the words on the ground are made for
   private following = '' // who walks somewhere by themselves
   private press?: { x: number; y: number }
   private walker?: Walker
@@ -152,7 +157,19 @@ export class Scene {
     this.controls.maxDistance = 330
     this.controls.minPolarAngle = 0.2
     this.controls.maxPolarAngle = 1.15
-    this.controls.addEventListener('start', () => { this.following = ''; this.goal = undefined; this.focused = undefined })
+    let before = [0, 0]
+    const angles = () => [this.controls.getAzimuthalAngle(), this.controls.getPolarAngle()]
+    this.controls.addEventListener('start', () => {
+      this.following = ''
+      this.goal = undefined
+      this.focused = undefined
+      this.turning = false
+      before = angles()
+    })
+    this.controls.addEventListener('end', () => {
+      const [turn, tilt] = angles()
+      if (Math.hypot(turn - before[0], tilt - before[1]) > 0.01) Object.assign(this.view, { turn, tilt }) // and not only moved or closer
+    })
 
     const canvas = this.renderer.domElement
     canvas.addEventListener('pointerdown', (e) => { this.press = { x: e.clientX, y: e.clientY } })
@@ -216,6 +233,7 @@ export class Scene {
     this.sun.shadow.camera.updateProjectionMatrix()
     dispose(this.building)
     this.building.clear()
+    this.lettered = NaN
     this.targets = []
     for (const area of plan.areas) this.addArea(area)
     if (first) this.addGrounds()
@@ -305,6 +323,7 @@ export class Scene {
     }
     const { mesh, width } = lettering(name, 1.9, '#1b2a41')
     mesh.rotation.x = -Math.PI / 2
+    mesh.userData.word = true
     // In front of an office.
     if (kind === 'hall') mesh.position.set(0, 0.06, this.plan.areas[0].anchor.z + 3)
     else if (kind === 'common') mesh.position.set(x - w / 2 + width / 2, 0.06, z + d / 2 + 1.4)
@@ -316,6 +335,7 @@ export class Scene {
   showSigns(signs: Map<string, Sign>) {
     dispose(this.signs)
     this.signs.clear()
+    this.lettered = NaN
     for (const { id, x, z } of this.plan.desks) {
       const sign = signs.get(id)
       if (!sign) continue
@@ -329,6 +349,7 @@ export class Scene {
       if (!sign) continue
       const { mesh, width } = lettering(sign.text, 0.6, sign.free ? '#1b2a41' : '#b5483a', 600)
       mesh.rotation.x = -Math.PI / 2
+      mesh.userData = { word: true, around: { x, z, r: r - 0.4 } }
       if (width > r * 1.6) mesh.scale.setScalar((r * 1.6) / width)
       mesh.position.set(x, 0.1, z + r - 0.4)
       this.signs.add(mesh)
@@ -340,6 +361,7 @@ export class Scene {
       const shrink = Math.min(1, w / width)
       mesh.scale.setScalar(shrink)
       mesh.rotation.x = -Math.PI / 2
+      mesh.userData.word = true
       mesh.position.set(x - w / 2 + (width * shrink) / 2, 0.06, z <= 0 ? z + d / 2 + 3.2 : z - d / 2 - 1.3)
       this.signs.add(mesh)
     }
@@ -604,6 +626,20 @@ export class Scene {
     else if (performance.now() - this.drove > SETTLE + 1000) this.following = me
   }
 
+  /** Looks from another side, an eighth of the way around: 1 or -1. */
+  turn(way: number) {
+    const eighth = Math.PI / 4
+    this.view.turn = (Math.round(this.view.turn / eighth) + way) * eighth
+    this.turning = true
+    if (this.focused !== undefined && this.goal) this.focus(this.focused || undefined)
+  }
+
+  /** From above, as usual, or from low; the next of them. */
+  tilt() {
+    this.view.tilt = TILTS.find((t) => t > this.view.tilt + 0.05) ?? TILTS[0]
+    this.turning = true
+  }
+
   /** Flies to somebody. */
   find(id: string, far = 16) {
     const at = this.robots.get(id)?.root.position
@@ -619,16 +655,28 @@ export class Scene {
     const spot = this.plan.spots.find((s) => s.id === place)
     const area = this.plan.areas.find((a) => a.kind !== 'hall' && a.id === areaOf(place ?? ''))
     let box = { x: 0, z: 0, w: 0, d: 0 }
-    if (spot && spot.size > 2) box = { x: spot.x, z: spot.z - 1.6, w: spot.r * 4, d: spot.r * 4 } // the faces at the back are not under the top bar
-    else if (spot) box = { x: spot.x, z: spot.z - 0.8, w: 7, d: 6 }
-    else if (area) box = { x: area.x, z: area.z - 1.1, w: area.w + 1, d: area.d + 3.6 } // room for cards above the back row
-    else {
+    let low = 0 // how much further down in the picture
+    if (spot && spot.size > 2) {
+      box = { x: spot.x, z: spot.z, w: spot.r * 4, d: spot.r * 4 }
+      low = -1.6 // the faces at the back are not under the top bar
+    } else if (spot) {
+      box = { x: spot.x, z: spot.z, w: 7, d: 6 }
+      low = -0.8
+    } else if (area) {
+      box = { x: area.x, z: area.z, w: area.w + 1, d: area.d + 3.6 } // room for cards above the back row
+      low = -1.1
+    } else {
       const edges = (low: (a: Area) => number, high: (a: Area) => number) =>
         [Math.min(...this.plan.areas.map(low)), Math.max(...this.plan.areas.map(high))]
       const [left, right] = edges((a) => a.x - a.w / 2, (a) => a.x + a.w / 2)
       const [top, bottom] = edges((a) => a.z - a.d / 2, (a) => a.z + a.d / 2)
-      box = { x: (left + right) / 2, z: (top + bottom) / 2 + (bottom - top) * 0.045, w: right - left, d: bottom - top } // the buttons are below
+      box = { x: (left + right) / 2, z: (top + bottom) / 2, w: right - left, d: bottom - top }
+      low = (bottom - top) * 0.045 // the buttons are below
     }
+    // What is wide from the front is deep from the side.
+    const [sin, cos] = [Math.sin(this.view.turn), Math.cos(this.view.turn)]
+    const [w, d] = [Math.abs(box.w * cos) + Math.abs(box.d * sin), Math.abs(box.w * sin) + Math.abs(box.d * cos)]
+    box = { x: box.x + low * sin, z: box.z + low * cos, w, d }
     const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
     this.goal = {
       at: new THREE.Vector3(box.x, 0, box.z),
@@ -656,14 +704,23 @@ export class Scene {
       if (robot && !robot.path.length) this.following = ''
     }
     if (this.goal) {
-      const angle = 0.72 // from straight down
-      const eye = new THREE.Vector3(0, Math.cos(angle), Math.sin(angle)).multiplyScalar(this.goal.far).add(this.goal.at)
+      const eye = new THREE.Vector3().setFromSphericalCoords(this.goal.far, this.view.tilt, this.view.turn).add(this.goal.at)
       const blend = this.camera.position.lengthSq() === 0 ? 1 : 1 - Math.exp(-4 * delta)
       this.camera.position.lerp(eye, blend)
       this.controls.target.lerp(this.goal.at, blend)
       if (this.camera.position.distanceTo(eye) < 0.02) this.goal = undefined
+    } else if (this.turning) {
+      const now = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target))
+      const turn = THREE.MathUtils.euclideanModulo(this.view.turn - now.theta + Math.PI, Math.PI * 2) - Math.PI
+      const tilt = this.view.tilt - now.phi
+      const blend = 1 - Math.exp(-7 * delta)
+      now.theta += turn * blend
+      now.phi += tilt * blend
+      this.camera.position.setFromSpherical(now).add(this.controls.target)
+      this.turning = Math.hypot(turn, tilt) > 0.002
     }
     this.controls.update()
+    this.turnWords()
 
     for (const robot of this.robots.values()) {
       const { root, path } = robot
@@ -693,6 +750,19 @@ export class Scene {
     if (this.covered) return
     this.renderer.render(this.scene, this.camera)
     this.placeCards()
+  }
+
+  /** The words on the ground are for whoever looks at them. Around a meeting spot they come along; others only turn over. */
+  private turnWords() {
+    const turn = this.controls.getAzimuthalAngle()
+    if (Math.abs(turn - this.lettered) < 0.002) return
+    this.lettered = turn
+    const over = Math.abs(turn) > Math.PI / 2 ? Math.PI : 0
+    for (const { rotation, position, userData: { word, around } } of [...this.building.children, ...this.signs.children]) {
+      if (!word) continue
+      rotation.z = around ? turn : over
+      if (around) Object.assign(position, { x: around.x + Math.sin(turn) * around.r, z: around.z + Math.cos(turn) * around.r })
+    }
   }
 
   private placeCards() {

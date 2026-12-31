@@ -1,4 +1,4 @@
-import { Armchair, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
+import { Armchair, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { looksOf } from './avatars'
 import { directChannel, show, shown, unread, unreadCount } from './chat'
@@ -217,6 +217,9 @@ export function OfficeView({ session }: { session: Session }) {
       else if (e.code === 'KeyR') setReacting(true)
       else if (e.code === 'KeyF') setChosen(scene?.nearest() ?? '')
       else if (e.code === 'KeyE') changePosture()
+      else if (e.code === 'KeyZ') scene?.turn(-1)
+      else if (e.code === 'KeyX') scene?.turn(1)
+      else if (e.code === 'KeyV') scene?.tilt()
       else if (e.code === 'Space') {
         if (scene?.covered || (e.target as Element).closest?.('button, a, [role=menu], [role=dialog]')) return
         react(JUMP)
@@ -271,6 +274,12 @@ export function OfficeView({ session }: { session: Session }) {
             return there > 1 && spot.id !== spotNow && <Pin key={spot.id} scene={scene} id={spot.id} text={`${spotName(spot)} ${there}/${spot.size}`} />
           })}</div>}
         {ghostNow && onMap && <MeetingGrid small looks={looks} people={inMeeting} />}
+        {!inGrid && <div class="view" role="group" aria-label="View">
+          <IconButton label="Turn the view left (Z)" icon={RotateCw} onClick={() => scene?.turn(-1)} />
+          <IconButton label="Turn the view right (X)" icon={RotateCcw} onClick={() => scene?.turn(1)} />
+          <IconButton label="From above, or from low (V)" icon={Rotate3d} onClick={() => scene?.tilt()} />
+          <IconButton label="Whole map" icon={Maximize} onClick={() => scene?.focus()} />
+        </div>}
         {inGrid && now && <MeetingGrid looks={looks} people={inMeeting} />}
         <div class="top">
           <h1>{config.company}</h1>
@@ -334,7 +343,6 @@ export function OfficeView({ session }: { session: Session }) {
             <IconButton label="Chat" icon={MessageCircle} count={unreadCount.value}
               onClick={() => show(shown.value ? '' : Object.keys(unread.value)[0] ?? (ghostNow || (mine.spot ? `spot/${mine.spot}` : 'area/hall')))} />
             {meeting && <IconButton label={onMap ? 'Show the meeting' : 'Show the map'} icon={onMap ? LayoutGrid : MapIcon} onClick={() => setOnMap(!onMap)} />}
-            {!inGrid && <IconButton label="Whole map" icon={Maximize} onClick={() => scene?.focus()} />}
             {isAtDesk(mine) && <IconButton label={upright ? 'Sit down (E)' : 'Stand up (E)'} icon={upright ? Armchair : ArrowUpFromLine} onClick={changePosture} />}
             {mine.desk && !away && <IconButton label="Give up my desk" icon={DoorOpen} onClick={giveUpDesk} />}
             {session.you.admin && <IconButton label="Guests" icon={UserPlus} onClick={open('guests')} />}

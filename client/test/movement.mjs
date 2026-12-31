@@ -107,6 +107,42 @@ await finish(async () => {
   await arrived(ben, 'Me')
   near(await place(ben), seat, 'Me did not get back to the desk')
 
+  // Looking from another side, with the keys, the buttons and the mouse. It stays that way when we go somewhere.
+  const looksFrom = (turn, tilt) => until(me, `the view is at ${[turn, tilt]}`, ([turn, tilt]) => {
+    const { controls, goal, turning } = window.office.scene
+    return !goal && !turning && Math.abs(controls.getAzimuthalAngle() - turn) < 0.03 && Math.abs(controls.getPolarAngle() - tilt) < 0.03
+  }, [turn, tilt])
+  const eighth = Math.PI / 4
+  await me.getByRole('button', { name: 'Whole map' }).click()
+  await looksFrom(0, 0.72)
+  await me.keyboard.press('KeyX')
+  await looksFrom(eighth, 0.72)
+  await me.screenshot({ path: 'test/view-turned.png' })
+  await me.getByRole('button', { name: 'Turn the view right (X)' }).click()
+  await looksFrom(2 * eighth, 0.72)
+  await me.keyboard.press('KeyV')
+  await looksFrom(2 * eighth, 1.1)
+  await me.getByRole('button', { name: 'Whole map' }).click()
+  await looksFrom(2 * eighth, 1.1)
+  const from = await place(me)
+  await me.keyboard.press('KeyW', { delay: 400 }) // ahead is where we look
+  const ahead = await place(me)
+  assert.ok(from.x - ahead.x > 0.5 && Math.abs(from.z - ahead.z) < 0.3, `ahead went elsewhere: ${JSON.stringify([from, ahead])}`)
+  await me.getByRole('button', { name: 'Back to my desk' }).click()
+  await looksFrom(2 * eighth, 1.1)
+  await arrived(ben, 'Me')
+  await me.mouse.move(700, 500)
+  await me.keyboard.down('Shift'); await me.mouse.down(); await me.mouse.move(820, 440, { steps: 5 }); await me.mouse.up(); await me.keyboard.up('Shift')
+  const dragged = await me.evaluate(() => [window.office.scene.controls.getAzimuthalAngle(), window.office.scene.controls.getPolarAngle()])
+  assert.ok(Math.abs(dragged[0] - 2 * eighth) > 0.2, 'dragging with Shift did not turn the view')
+  await me.getByRole('button', { name: 'Whole map' }).click()
+  await looksFrom(...dragged)
+  for (let i = 0; i < 3; i++) await me.keyboard.press('KeyX')
+  await until(me, 'the view is from behind', () => !window.office.scene.goal && !window.office.scene.turning && Math.abs(window.office.scene.controls.getAzimuthalAngle()) > 3)
+  await me.keyboard.press('KeyV')
+  await until(me, 'the view is from above', () => !window.office.scene.turning && window.office.scene.controls.getPolarAngle() < 0.35)
+  await me.screenshot({ path: 'test/view-behind.png' })
+
   // The server restarts.
   for (const page of [me, ben]) page.leaving = true
   await stopOffice()
