@@ -1,15 +1,19 @@
 """Renders the picture in the icon: an open room with somebody in it, on nothing. make.sh puts it on its background.
 
-  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python icon.py -- OUT.png [size]
+  /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python icon.py -- OUT.png [character [size]]
 """
 import math
+import os
 import sys
 
 import bpy
 from mathutils import Vector
 
-out, size = sys.argv[sys.argv.index('--') + 1], int((sys.argv[sys.argv.index('--') + 2:] or [1024])[0])
-CREAM, SAND, SKY, GOLD, INK = '#f8efdc', '#ecdcb9', '#5b9bd0', '#eeb033', '#1b2a41'
+HERE = os.path.dirname(os.path.abspath(__file__))
+out, who, size = (sys.argv[sys.argv.index('--') + 1:] + ['nori', '1024'][len(sys.argv) - sys.argv.index('--') - 2:])[:3]
+size = int(size)
+SIZE = 1.36 # of the character in the room
+CREAM, SAND, SKY, GOLD = '#f8efdc', '#ecdcb9', '#5b9bd0', '#eeb033'
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 
@@ -57,22 +61,6 @@ def hole(wall, a, b):
     cut.hide_render = True
 
 
-def turned(profile, at, code):
-    """Something round, from its radius at each height."""
-    n = 96
-    verts = [(r * math.cos(i * math.tau / n), r * math.sin(i * math.tau / n), z) for r, z in profile for i in range(n)]
-    faces = [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(len(profile) - 1) for i in range(n)]
-    faces += [tuple(range(n))[::-1], tuple((len(profile) - 1) * n + i for i in range(n))]
-    data = bpy.data.meshes.new('round')
-    data.from_pydata(verts, [], faces)
-    o = bpy.data.objects.new('round', data)
-    o.location = at
-    scene.collection.objects.link(o)
-    for p in data.polygons:
-        p.use_smooth = True
-    data.materials.append(paint(code, 0.4))
-
-
 T, W, H = 0.2, 2.2, 1.9  # how thick the walls are, how wide the room is and how high
 box((0, 0, 0), (W, W, T), SKY)
 e = 0.002  # so that no two faces are in the same place
@@ -80,11 +68,17 @@ left = box((e, e, T - 0.08), (T, W - e, H), CREAM)
 right = box((T - 0.09, W - T, T - 0.08 + e), (W - e, W - 2 * e, H - e), SAND)
 hole(left, (-1, 0.62, 0.92), (1, 1.42, 1.5))
 
-person = (1.2, 1.0, T)
-curve = [(0.0, 0.0), (0.44, 0.0), (0.49, 0.03), (0.5, 0.08)]
-curve += [(0.5 * math.cos(a) ** 0.75, 0.08 + 0.72 * math.sin(a)) for a in (i * math.pi / 2 / 24 for i in range(1, 24))] + [(0.001, 0.8)]
-turned(curve, person, GOLD)
-turned([(max(0.001, 0.36 * math.sin(a)), 1.1 - 0.36 * math.cos(a)) for a in (i * math.pi / 32 for i in range(33))], person, GOLD)
+# The character looks at us, a little to the side.
+bpy.ops.import_scene.gltf(filepath=os.path.join(HERE, '..', 'characters', f'{who}.glb'))
+place = bpy.data.objects.new('place', None)
+scene.collection.objects.link(place)
+for o in bpy.context.selected_objects:
+    if o.parent is None:
+        o.parent = place
+for material in bpy.data.materials:
+    if material.name.startswith('Shell'): # the clothes, which have the color of the team in the app
+        material.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = paint(GOLD).node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value
+place.location, place.scale, place.rotation_euler = (1.3, 0.9, T), (SIZE,) * 3, (0, 0, math.radians(38))
 
 aim = Vector((W / 2, W / 2, H / 2 - 0.02))
 bpy.ops.object.camera_add(location=aim + Vector((1, -1, math.sqrt(2) * math.tan(math.radians(33)))) * 8)
