@@ -81,7 +81,7 @@ func run() error {
 	site.notify = func(o *office, title, body, channel string) {
 		offices.send("notify", map[string]any{"title": title, "body": body, "office": o.ID, "channel": channel})
 	}
-	site.openMeet = func(address string) error { // a window of its own, in the browser and with the accounts that the person uses
+	site.openMeet = func(address string, _ func()) error { // a window of its own, in the browser and with the accounts that the person uses
 		if start(exec.Command(command, "--app="+address)) == nil {
 			return nil
 		}

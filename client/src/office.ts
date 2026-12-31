@@ -150,6 +150,7 @@ export function enter(into: Session, who: Who) {
       // Whoever is at the spot goes along to its Meet, as with the calls of the office. The microphone is off here by then.
       const meet = info.provider === 'meet' && info.meet ? `${info.place} ${info.meet}` : ''
       if (meet && meet !== opened) void openMeet(info.meet!)
+      if (opened && !meet && !info.starting) desktop.closeMeet?.()
       if (meet || !info.starting) opened = meet
     },
     walk: (id, area, at, running) => {

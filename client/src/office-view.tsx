@@ -421,7 +421,7 @@ export function OfficeView({ session }: { session: Session }) {
               {usingMeet ? 'Google Meet' : 'LiveKit'}
             </strong>}
             {waiting ? <>{ghostNow ? '👻 Ghost meeting' : spotAt(meeting)}. {meetCode
-              ? `Google Meet ${meetCode} is open in a window of its own. Leave the call there, too.`
+              ? `Google Meet ${meetCode} is open.`
               : usingMeet ? current.starting ? 'Starting Google Meet…' : session.you.email && !now?.canMeet ? 'Connect Google Meet to start a call here.' : 'Waiting for someone who has connected Google Meet.'
               : 'Leave any open Meet call before joining LiveKit.'}</>
               : ghostNow ? `👻 Ghost meeting. Only the people in it know. ${tracks.every((t) => t.isEncrypted) ? '🔒' : '⚠️ Something here is not encrypted.'}` : mine.spot ? `${spotAt(mine.spot)}. ${tracks.every((t) => t.isEncrypted) ? '🔒 Only people at this spot see and hear you.' : '⚠️ Something here is not encrypted.'}`
@@ -434,7 +434,7 @@ export function OfficeView({ session }: { session: Session }) {
               </button>
               {session.you.email && <IconButton small label="Google Meet settings" icon={ChevronUp} onClick={open('meet')} />}
             </span>}
-            {meetCode ? <button class="gold" onClick={() => void openMeet(meetCode)}>Open Google Meet again ↗</button>
+            {meetCode ? <button class="gold" onClick={() => void openMeet(meetCode)}>Open Google Meet again</button>
               : usingMeet ? session.you.email && !now?.canMeet && <button class="gold" onClick={() => void useMeet(meeting)}>Connect Google Meet</button>
               : waiting ? <button class="gold" onClick={() => joinLiveKit(meeting)}>Join LiveKit</button>
               : meeting ? <>

@@ -74,7 +74,7 @@
     version: APP_VERSION,
     report: (status) => void call('report', status),
     notify: (message) => void call('notify', message),
-    openMeet: (name) => call('openMeet', name),
+    openMeet: (name) => call('openMeet', name), closeMeet: () => void call('closeMeet'),
     startCall: () => call('startCall'),
     callEnded: () => void call('callEnded'),
     signInWithGoogle: (ask) => call('signInWithGoogle', ask),

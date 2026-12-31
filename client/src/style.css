@@ -190,6 +190,9 @@ kbd { padding: 0 6px; border-radius: 5px; background: #ffffff33; font: 600 11px/
 .extensions figure svg { display: block; width: 100%; margin: 3px 0; }
 .extensions section > small { display: block; }
 .extensions small i { display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; border-radius: 2px; }
+.extensions .sizes { gap: 6px; }
+.extensions .sizes small { flex: 1; }
+.extensions .sizes [aria-pressed=true] { border-color: var(--gold); background: #fbf0d6; }
 .extensions code { display: block; font-size: 12px; background: #fff; padding: 5px; border-radius: 6px; }
 .extensions summary { cursor: pointer; }
 .extensions section > div > span { display: flex; gap: 4px; }

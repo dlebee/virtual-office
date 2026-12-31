@@ -35,6 +35,8 @@ export type Shell = {
    */
   startCall(): Promise<string[]>
   openMeet?(code: string): Promise<void>
+  /** Meet inside the window goes away. In a browser it stays, as that is not ours. */
+  closeMeet?(): void
   /** The microphone and the camera are off. May come more than once. */
   callEnded(): void
   /**

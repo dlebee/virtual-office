@@ -11,8 +11,9 @@ import { broker, draw, example, ours, render, review, worldClock, type Package }
 import { changeColor, dollars, forget, lineColors, lines, type Move, moved, prices, search, signed, type Row } from './markets'
 
 type Shared = BoardConfig & Offset
-type Board = Omit<BoardConfig, 'place'> & Offset & { id: string; pkg: Package; shared?: boolean }
+type Board = Omit<BoardConfig, 'place'> & Offset & { place?: BoardConfig['place']; id: string; pkg: Package; shared?: boolean }
 type Props = { scene: Scene; office: string; shared: Shared[]; selected: string; open: (id: string) => void }
+const SIZES = [['Small', 0.6], ['Normal', 1], ['Large', 1.5]] as const
 const sharedId = (config: BoardConfig) => JSON.stringify([config.source, config.tokens, config.place])
 
 function Tokens({ board, save }: { board: Board; save: (board: Board) => void }) {
@@ -65,6 +66,8 @@ function Active({ board, office, scene, visible, save, move, remove, placing, dr
   const clock = board.source === worldClock
   const [drawing, setDrawing] = useState('')
   const [times, setTimes] = useState<Clock[]>([])
+  const sizeKey = keyFor('office.boardSize.' + office + '.' + (board.shared ? board.source + '.' + board.place : board.id))
+  const [size, setSize] = useState(() => SIZES.find(([, s]) => s === Number(localStorage.getItem(sizeKey)))?.[1] ?? 1)
   const zonesKey = keyFor('office.clocks.' + office)
   const [mine, setMine] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(zonesKey) ?? '[]') } catch { return [] } })
   const keep = (zones: string[]) => { localStorage.setItem(zonesKey, JSON.stringify(zones)); setMine(zones) }
@@ -113,9 +116,10 @@ function Active({ board, office, scene, visible, save, move, remove, placing, dr
   useLayoutEffect(() => {
     const ordered = board.tokens.flatMap(id => rows.filter(row => row.id === id))
     const model = drawn ? drawingAt(board.id, board, drawing, placing) : boardAt(board.id, board, board.pkg.name, ordered, custom ? lines : undefined, placing)
+    model.scale.setScalar(size)
     if (draft) model.visible = false
     return scene.addBoard(model, placing ? (p: Offset) => save({ ...board, ...p }) : undefined)
-  }, [scene, board, rows, lines, drawing, custom, placing, draft])
+  }, [scene, board, size, rows, lines, drawing, custom, placing, draft])
   function shift(index: number, by: number) {
     const tokens = [...board.tokens]
     const [id] = tokens.splice(index, 1)
@@ -165,6 +169,8 @@ function Active({ board, office, scene, visible, save, move, remove, placing, dr
       </select>}
       <small>Only you see the ones that you add. Your own time is there by itself, if no other clock shows it.</small>
     </>}
+    <div class="sizes" role="group" aria-label="Size"><small>Size, only for you</small>
+      {SIZES.map(([name, s]) => <button key={name} aria-pressed={size === s} onClick={() => { localStorage.setItem(sizeKey, String(s)); setSize(s) }}>{name}</button>)}</div>
     <small>{!custom && !drawn && 'The percentages are of the exchange. DEX says how far the pool is from it.'} {asOf && 'Checked ' + asOf}</small>
     {!drawn && <Permissions pkg={board.pkg} />}
     <div>{!drawn && <button onClick={() => { forget(); setRefresh(refresh + 1) }}>Refresh</button>}

@@ -4,6 +4,8 @@ Open **Extensions** (the puzzle piece), pick **Add Pocket Gecko**, review the UR
 Move the pointer to preview the sign and its floor post. Click to place it or press Escape to cancel. Search for a token and add it. Use the up and down arrows to change the order. Click the board to see venue names, refresh, move it or uninstall it.
 Your boards and approvals stay on this device, keyed by office and user. They do not move with your account.
 
+Click a board to choose its size: small, normal or large. That is only for you, also for the boards of the office.
+
 ## One board for the team
 
 Choose one unused courtyard corner per board from `square-nw`, `square-ne`, `square-sw` and `square-se`. The garden beds determine the post locations. Add this to `server/office.yaml` and restart the server.

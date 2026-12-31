@@ -1,10 +1,10 @@
-// The world clock: an old street clock. A plugin draws itself; the office only says where it stands, and what time it is.
+// The world clock: digital clocks on a post. A plugin draws itself; the office only says where it stands, and what time it is.
 // BOARDS.md has the words that draw. Built with `make clock` in the folder above client.
 #define EXPORT(name) __attribute__((export_name(name)))
 #define IRON "#243b36"
 #define BRASS "#c99a3c"
 
-enum { ROOM = 4096, MOST = 12, ROW = 2, R = 950, WIDE = 5100, HIGH = 2350, FOOT = 2300 }; // sizes in thousandths
+enum { ROOM = 4096, MOST = 12, ROW = 2, W = 2100, H = 1000, WIDE = 2230, HIGH = 1180, FOOT = 1500 }; // sizes in thousandths
 enum { OUT = 60000 };
 // The memory after what the compiler uses. Static arrays would need a start function, which the office does not allow.
 extern char __heap_base[];
@@ -55,28 +55,18 @@ static int whole(const char *s) {
 typedef struct { char *name, *day; int minute, local; } Clock;
 
 static void draw_clock(const Clock *c, int x, int y) {
-  // White by day and dark at night, so one look says who may be asleep.
-  const int night = c->minute < 6 * 60 || c->minute >= 19 * 60;
-  const char *ink = night ? "#fdf3d3" : "#22312e";
-  SHAPE("cylinder", IRON, x, y, 0, R + 80, 260, 2000);
-  SHAPE("cylinder", BRASS, x, y, 20, R + 40, 260, 2000);
-  SHAPE("disc", night ? "#1d2c55" : "#fffdf4", x, y, 155, R);
-  for (int i = 0; i < 12; i++) SHAPE("hand", ink, x, y, 160, i * 1000 / 12, i % 3 ? 790 : 690, 860, i % 3 ? 35 : 70);
-  SHAPE("hand", ink, x, y, 165, c->minute % 720 * 1000 / 720, -90, 460, 105);
-  SHAPE("hand", ink, x, y, 170, c->minute % 60 * 1000 / 60, -110, 710, 65);
-  SHAPE("disc", BRASS, x, y, 175, 80);
-
-  const int px = x + R + 200 + 1400;
-  SHAPE("plate", IRON, px, y, 150, 2800, 1750, 190);
-  SHAPE("plate", "#0c1614", px, y - 30, 155, 2560, 770, 110);
-  TEXT("text", "#f2d58f", c->name, px - 1220, y + 600, 160, 330, 0, 2450);
+  const int night = c->minute < 6 * 60 || c->minute >= 19 * 60; // the numbers are blue then
+  SHAPE("box", BRASS, x, y, -20, W + 50, H + 50, 120);
+  SHAPE("box", IRON, x, y, 0, W, H, 140);
+  SHAPE("plate", "#0c1614", x, y - 30, 75, W - 120, 520, 60);
+  TEXT("text", "#f2d58f", c->name, x - W / 2 + 80, y + H / 2 - 125, 80, 185, 0, W - 160);
   char time[9]; int i = 0, hour = c->minute / 60 % 12, min = c->minute % 60;
   if (!hour) hour = 12;
   if (hour > 9) time[i++] = '1';
   time[i++] = '0' + hour % 10; time[i++] = ':'; time[i++] = '0' + min / 10; time[i++] = '0' + min % 10;
   time[i++] = ' '; time[i++] = c->minute < 720 ? 'A' : 'P'; time[i++] = 'M'; time[i] = 0;
-  TEXT("digits", "#7df0b2", time, px, y - 30, 160, 560, 1000, 2400);
-  TEXT("text", c->local ? "#f2d58f" : "#c9d8d2", c->day, px - 1220, y - 640, 160, 200, 0, 2450);
+  TEXT("digits", night ? "#8fb8ff" : "#7df0b2", time, x, y - 30, 80, 420, 1000, W - 200);
+  TEXT("text", c->local ? "#f2d58f" : "#c9d8d2", c->day, x - W / 2 + 80, y - H / 2 + 100, 80, 120, 0, W - 160);
 }
 
 // Where the office puts what it says to us.
@@ -96,19 +86,19 @@ EXPORT("draw") char *draw(int size) {
   }
   const int rows = count ? (count + ROW - 1) / ROW : 1, top = FOOT + rows * HIGH;
   // The foot stays, and what is above it looks at whoever is there.
-  SHAPE("cylinder", IRON, 0, 160, 0, 520, 320, 0);
-  SHAPE("cylinder", BRASS, 0, 340, 0, 330, 80, 0);
-  SHAPE("cylinder", IRON, 0, FOOT / 2, 0, 130, FOOT, 0);
-  SHAPE("sphere", BRASS, 0, FOOT, 0, 210);
+  SHAPE("cylinder", IRON, 0, 130, 0, 400, 260, 0);
+  SHAPE("cylinder", BRASS, 0, 280, 0, 250, 60, 0);
+  SHAPE("cylinder", IRON, 0, FOOT / 2, 0, 80, FOOT, 0);
+  SHAPE("sphere", BRASS, 0, FOOT, 0, 130);
   say("face"); num(FOOT); say("\n");
-  SHAPE("cylinder", IRON, 0, (FOOT + top) / 2 + 150, -250, 110, top - FOOT + 300, 0);
-  SHAPE("sphere", BRASS, 0, top + 450, -250, 230);
+  SHAPE("cylinder", IRON, 0, (FOOT + top) / 2 + 80, -150, 70, top - FOOT + 160, 0);
+  SHAPE("sphere", BRASS, 0, top + 240, -150, 140);
   for (int row = 0; row < rows; row++) {
     const int left = count - row * ROW, here = left > ROW ? ROW : left > 0 ? left : 1, y = top - row * HIGH;
-    SHAPE("cylinder", IRON, 0, y, -80, 90, here * WIDE, 1000);
-    SHAPE("sphere", BRASS, -here * WIDE / 2, y, -80, 170);
-    SHAPE("sphere", BRASS, here * WIDE / 2, y, -80, 170);
-    for (int i = 0; i < here && i < left; i++) draw_clock(&clocks[row * ROW + i], (2 * i - here) * WIDE / 2 + R + 300, y - 200 - R);
+    SHAPE("cylinder", IRON, 0, y, -80, 50, here * WIDE, 1000);
+    SHAPE("sphere", BRASS, -here * WIDE / 2, y, -80, 95);
+    SHAPE("sphere", BRASS, here * WIDE / 2, y, -80, 95);
+    for (int i = 0; i < here && i < left; i++) draw_clock(&clocks[row * ROW + i], (2 * i - here + 1) * WIDE / 2, y - 110 - H / 2);
   }
   out[at] = 0;
   return out;

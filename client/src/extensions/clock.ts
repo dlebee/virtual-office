@@ -5,7 +5,7 @@ const zones: Record<string, [name: string, zone: string]> = {
   mountain: ['Mountain', 'America/Denver'],
   pacific: ['Pacific', 'America/Los_Angeles'],
   belgium: ['Belgium', 'Europe/Brussels'],
-  georgia: ['Georgia', 'Asia/Tbilisi'],
+  georgia: ['Tbilisi, Georgia', 'Asia/Tbilisi'],
   korea: ['South Korea', 'Asia/Seoul'],
   utc: ['UTC', 'UTC'],
 }

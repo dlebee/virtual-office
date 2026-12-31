@@ -98,7 +98,9 @@ type site struct {
 	*offices
 	coming     map[*office]*page // the nil office is the rail
 	notify     func(o *office, title, body, channel string)
-	openMeet   func(string) error
+	openMeet   func(address string, left func()) error // left is for who leaves it there
+	closeMeet  func()                                  // nil if it is not in our window
+	meetOf     *office
 	google     func(ctx context.Context, client, nonce string, meet bool) (google.Answer, error)
 	stopGoogle context.CancelFunc // of the last one that asked
 	railPage   http.Handler
@@ -323,7 +325,14 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 		if json.Unmarshal(body, &name) != nil || !meetName.MatchString(name) {
 			return nil, errors.New("invalid Meet code")
 		}
-		return nil, s.openMeet("https://meet.google.com/" + name)
+		s.mu.Lock()
+		page := o.page
+		s.meetOf = o
+		s.mu.Unlock()
+		context.AfterFunc(page.ctx, func() { s.endMeet(o) })
+		return nil, s.openMeet("https://meet.google.com/"+name, func() { page.send("endCall", "you closed Google Meet") })
+	case "closeMeet":
+		s.endMeet(o)
 	case "signInWithGoogle":
 		var ask struct {
 			Client, Nonce string
@@ -337,6 +346,19 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 		return nil, errors.New("no such call: " + what)
 	}
 	return nil, nil
+}
+
+// endMeet closes the Meet of this office, and of no other.
+func (s *site) endMeet(o *office) {
+	s.mu.Lock()
+	its := s.meetOf == o
+	if its {
+		s.meetOf = nil
+	}
+	s.mu.Unlock()
+	if its && s.closeMeet != nil {
+		s.closeMeet()
+	}
 }
 
 // signInWithGoogle waits for the person in the browser. It stops when anybody asks again, or when the page goes away.

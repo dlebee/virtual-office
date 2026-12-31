@@ -87,7 +87,10 @@ func browser(*application.App) func(string) error {
 	return func(address string) error { opened.Store(address); return nil }
 }
 
-var meetWindow = browser
+func showMeet(app *application.App, _ *application.WebviewWindow) (func(string, func()) error, func()) {
+	open := browser(app)
+	return func(address string, _ func()) error { return open(address) }, nil
+}
 
 // The rail does not run code from outside, but for the tests it has to.
 func init() {

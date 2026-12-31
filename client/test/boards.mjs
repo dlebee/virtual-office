@@ -54,6 +54,10 @@ await finish(async () => {
     const times = [-1, 0, 1].map(m => new Date(Date.now() + m * 60000).toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).replace(/\s/, ' '))
     await page.getByText(new RegExp(`^${name} (${times.join('|')})`)).waitFor()
   }
+  // Everybody chooses how big a board is, and it stays so.
+  await page.getByRole('group', { name: 'Size' }).getByRole('button', { name: 'Small' }).click()
+  const sizes = () => page.evaluate(() => [...window.office.scene.boards].map(b => b.scale.x).sort())
+  assert.deepEqual(await sizes(), [0.6, 1])
   // The time here is there too, unless another clock has it already. Others are added by everybody for themselves.
   const zones = () => page.locator('.extensions aside section b').allInnerTexts().then(all => all.map(text => text.replace(/ \d+:.*/, '')))
   const city = await page.evaluate(() => {
@@ -80,7 +84,7 @@ await finish(async () => {
   await page.getByText(/Review office board/).waitFor()
   assert.match(await page.evaluate(() => JSON.stringify(localStorage)), /\.off/)
   await page.reload(); await enter(page, 'Ana')
-  await page.waitForTimeout(500); assert.equal(await page.evaluate(() => window.office.scene.boards.size), 1)
+  await page.waitForTimeout(500); assert.deepEqual(await sizes(), [0.6]); assert.equal(await page.evaluate(() => window.office.scene.boards.size), 1)
   calls.length = 0
   await click('Extensions')
   await page.getByText(/Review office board/).click()

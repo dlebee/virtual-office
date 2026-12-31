@@ -68,7 +68,6 @@ func run() error {
 			}
 		}},
 	})
-	site.openMeet = meetWindow(app)
 	site.google = func(ctx context.Context, client, nonce string, meet bool) (google.Answer, error) {
 		said, err := google.Authorize(ctx, client, nonce, meet, browser(app))
 		if err == nil {
@@ -86,6 +85,8 @@ func run() error {
 		},
 		Mac: application.MacWindow{WebviewPreferences: application.MacWebviewPreferences{EnableAutoplayWithoutUserAction: application.Enabled}},
 	})
+
+	site.openMeet, site.closeMeet = showMeet(app, window)
 
 	focused := func(is bool) func(*application.WindowEvent) {
 		return func(*application.WindowEvent) { offices.update(func() { offices.focused = is }) }
