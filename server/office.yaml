@@ -32,7 +32,6 @@ keep_chats_days: 30
 #   someone@gmail.com    one person. Other addresses only work if Google manages them for a company.
 #   gmail.com            anybody with a Gmail address
 # Taking somebody off the list ends their access after a restart.
-# With an app of your own, clients has the ids of its Google clients.
 # google:
 #   allow: [example.com, "*.example.com", someone@gmail.com]
 

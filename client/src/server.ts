@@ -104,14 +104,14 @@ export async function connect({ server, door }: Found, password?: string): Promi
   return signedIn({ ...saved, token: answer.token }, answer)
 }
 
-export type GoogleSignIn = { challenge: string; value: string; idToken: string }
+export type GoogleSignIn = { challenge: string; value: string; code: string; verifier: string; redirect: string }
 
 /** Lets the person sign in with Google, in the browser. */
 export async function askGoogle({ server }: Found): Promise<GoogleSignIn> {
   if (!desktop.signInWithGoogle) throw new Error('Signing in with Google needs the desktop app.')
-  const { challenge } = await post<{ challenge: string }>(server, 'google/challenge', {})
+  const { challenge, client } = await post<{ challenge: string; client: string }>(server, 'google/challenge', {})
   const { value, nonce } = await newNonce(challenge, server)
-  return { challenge, value, idToken: await desktop.signInWithGoogle(nonce) }
+  return { challenge, value, ...await desktop.signInWithGoogle({ nonce, client }) }
 }
 
 export async function finishGoogle({ server, door }: Found, google: GoogleSignIn) {

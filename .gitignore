@@ -29,5 +29,5 @@ node_modules/
 
 *.log
 .DS_Store
-.google-client-secret
+deploy/google.env
 deploy/office.yaml

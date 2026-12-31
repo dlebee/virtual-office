@@ -73,7 +73,7 @@
     notify: (message) => void call('notify', message),
     startCall: () => call('startCall'),
     callEnded: () => void call('callEnded'),
-    signInWithGoogle: (nonce) => call('signInWithGoogle', nonce),
+    signInWithGoogle: (ask) => call('signInWithGoogle', ask),
     onHere: on('here'), onIdle: on('idle'), onOpen: on('open'), onEndCall: on('endCall'), onJoin: on('join'),
   };
 })();

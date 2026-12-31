@@ -22,7 +22,7 @@ function build() {
   copyFileSync('test/signin/main.go', join(app, 'signin/main.go'))
   execFileSync('go', ['build', '-o', 'sign-in', './signin'], { cwd: app, stdio: 'inherit' })
   const config = readFileSync('../server/office.yaml', 'utf8').replace(/^(admins|google):.*\n(^[ \t]+.*\n)*/gm, '')
-  writeFileSync(join(folder, 'google.yaml'), `${config}\nadmins: [boss@gluwa.com]\ngoogle:\n  allow: [gluwa.com, "*.gluwa.com"]\n  clients: [client]\n`)
+  writeFileSync(join(folder, 'google.yaml'), `${config}\nadmins: [boss@gluwa.com]\ngoogle:\n  allow: [gluwa.com, "*.gluwa.com"]\n`)
 }
 
 const ACCOUNTS = {
@@ -52,7 +52,7 @@ const fake = createServer(async (req, res) => {
     const form = new URLSearchParams(body)
     const { who, q } = codes.get(form.get('code')) ?? {}
     codes.delete(form.get('code'))
-    if (!who || createHash('sha256').update(form.get('code_verifier')).digest('base64url') !== q.get('code_challenge')) return json({ error: 'invalid_grant' }, 400)
+    if (!who || form.get('client_secret') !== 'hush' || q.get('client_id') !== 'client' || createHash('sha256').update(form.get('code_verifier')).digest('base64url') !== q.get('code_challenge')) return json({ error: 'invalid_grant' }, 400)
     const now = Math.floor(Date.now() / 1000)
     const text = `${b64({ alg: 'RS256', kid: '1' })}.${b64({ iss: FAKE, aud: 'client', azp: 'client', nonce: q.get('nonce'), iat: now, exp: now + 3600, email_verified: true, ...ACCOUNTS[who] })}`
     return json({ access_token: 'x', token_type: 'Bearer', id_token: `${text}.${createSign('RSA-SHA256').update(text).sign(privateKey).toString('base64url')}` })
@@ -65,18 +65,18 @@ const shot = (page, name) => page.screenshot({ path: `test/signin-${name}.png` }
 // The desktop app, with its real Go part for Google.
 async function open(browser, url, link = '') {
   const page = await bare(browser, 'about:blank')
-  await page.exposeFunction('goSignIn', async (nonce) => {
-    const child = spawn(join(app, 'sign-in'), [nonce], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, OFFICE_FAKE_GOOGLE: FAKE } })
+  await page.exposeFunction('goSignIn', async ({ nonce, client }) => {
+    const child = spawn(join(app, 'sign-in'), [nonce, client], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, OFFICE_FAKE_GOOGLE: FAKE } })
     for await (const line of createInterface({ input: child.stdout })) {
       const [what, ...rest] = line.split(' ')
       if (what === 'OPEN') { const tab = await page.context().newPage(); await tab.goto(rest.join(' ')) }
-      if (what === 'TOKEN') return { token: rest[0] }
+      if (what === 'ANSWER') return { answer: JSON.parse(rest.join(' ')) }
       if (what === 'ERROR') return { error: rest.join(' ') }
     }
   })
   await page.addInitScript((link) => {
     window.desktop = { report() {}, notify() {}, startCall: async () => [], callEnded() {}, onHere(a) { a({ shown: true, looking: true }) }, onOpen() {}, onEndCall() {},
-      signInWithGoogle: async (nonce) => { const { token, error } = await window.goSignIn(nonce); if (error) throw new Error(error); return token },
+      signInWithGoogle: async (ask) => { const { answer, error } = await window.goSignIn(ask); if (error) throw new Error(error); return answer },
       onJoin(a) { if (link && !localStorage.getItem('gave')) { localStorage.setItem('gave', '1'); a(link) } } }
   }, link)
   await page.goto(url)
@@ -97,7 +97,7 @@ const start = async (page) => page.getByRole('button', { name: 'Continue' }).cli
 
 await finish(async () => {
   build()
-  const SITE = await startOffice(PORT, { tags: 'fakegoogle', env: { OFFICE_CONFIG: join(folder, 'google.yaml'), OFFICE_AUTH: 'google', OFFICE_URL: OFFICE, OFFICE_FAKE_GOOGLE: FAKE } })
+  const SITE = await startOffice(PORT, { tags: 'fakegoogle', env: { OFFICE_CONFIG: join(folder, 'google.yaml'), OFFICE_AUTH: 'google', OFFICE_URL: OFFICE, OFFICE_FAKE_GOOGLE: FAKE, OFFICE_GOOGLE_CLIENT_ID: 'client', OFFICE_GOOGLE_CLIENT_SECRET: 'hush' } })
   const browser = await launch()
   const boss = await open(browser, SITE)
   await shot(boss, '01-door')

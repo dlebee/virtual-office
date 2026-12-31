@@ -74,12 +74,11 @@ The server gives the key for calls and chats to whoever it lets in, guests too. 
 unlike with a password, whoever controls the server could. The key is made from `OFFICE_TOKEN_KEY` in `server/.env`: set that
 to the output of `openssl rand -hex 32`, and keep it secret.
 
-The app signs you in with Google in your browser, so an office needs no Google account or secret of its own. Set
-`OFFICE_AUTH=google`, `google.allow`, and `OFFICE_URL`: every address that people type for the office. The sign-in is made for
-the address that you typed, so another office cannot use it here.
-
-With an app of your own, make a client of the type "Desktop app" in Google Cloud, build the app with its id
-(`packaging/app.env`) and put the id in `google.clients`.
+The app asks the server how people sign in, so every copy of it works with every office. For Google, make a client of the
+type "Desktop app" in Google Cloud, and put its id and secret in `server/.env` (`OFFICE_GOOGLE_CLIENT_ID` and
+`OFFICE_GOOGLE_CLIENT_SECRET`). The secret stays on the server. Also set `OFFICE_AUTH=google`, `google.allow`, and
+`OFFICE_URL`: every address that people type for the office. The sign-in is made for the address that you typed, so
+another office cannot use it here.
 
 **Guests**, with Google only. The `admins` in `office.yaml` invite them by name, for some time, with a link and a code. Both
 are needed, they work once and for one computer, and five wrong codes lock them. Set `OFFICE_STORE=file`, or a restart

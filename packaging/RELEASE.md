@@ -15,7 +15,7 @@ The tag must be on `main`. `.github/workflows/release.yml` then tests, builds, s
 A tag like `v0.2.0-rc.1` makes a pre-release. That one is built even when the signing below isn't set up, so start with
 it. A real release without signing stops.
 
-All names of the app are in `app.env`, and the public client id for Google sign-in. The icons are
+All names of the app are in `app.env`. The icons are
 `desktop/build/darwin/icons.icns`, `desktop/build/windows/icon.ico` and `packaging/linux/icon.png`.
 
 ## Set up once
@@ -40,7 +40,6 @@ the tag `v*`.
 | Variable | `AC_TEAM_ID` | the Apple team |
 | Variable | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | the Entra app that may sign |
 | Variable | `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT`, `AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE` | where it signs |
-| Repository secret, optional | `GOOGLE_CLIENT_SECRET` | of the Google "Desktop app" client; the Linux job needs it too, so not in the environment |
 | Variable, optional | `LINUX_APP` | `off` leaves the Linux app out. Must be a repository variable |
 
 These are the names k8s-buddy uses, and the same values work. `packaging/macos/set-signing-secrets.sh <file.p12>` stores

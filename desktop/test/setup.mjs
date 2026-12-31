@@ -40,9 +40,9 @@ export async function startOffice(company, password, port, { google } = {}) {
   const cwd = join(temp, company)
   mkdirSync(cwd)
   writeFileSync(join(cwd, 'office.yaml'), readFileSync(join(here, '../../server/office.yaml'), 'utf8').replace(/^company: .*/m, `company: ${company}`)
-    + (google ? '\ngoogle:\n  clients: [client]\n  allow: [example.com]\nadmins: [alex@example.com]\n' : ''))
+    + (google ? '\ngoogle:\n  allow: [example.com]\nadmins: [alex@example.com]\n' : ''))
   execFileSync(program, ['password'], { cwd, input: `${password}\n`, stdio: ['pipe', 'ignore', 'inherit'] })
-  const child = spawn(program, { cwd, stdio: 'ignore', env: { ...process.env, ...(google && { OFFICE_AUTH: 'google', OFFICE_URL: `http://127.0.0.1:${port}`, OFFICE_FAKE_GOOGLE: google }), OFFICE_ADDR: `127.0.0.1:${port}`, OFFICE_MEDIA_PORT: String(port + 1) } })
+  const child = spawn(program, { cwd, stdio: 'ignore', env: { ...process.env, ...(google && { OFFICE_AUTH: 'google', OFFICE_URL: `http://127.0.0.1:${port}`, OFFICE_FAKE_GOOGLE: google, OFFICE_GOOGLE_CLIENT_ID: 'client', OFFICE_GOOGLE_CLIENT_SECRET: 'hush' }), OFFICE_ADDR: `127.0.0.1:${port}`, OFFICE_MEDIA_PORT: String(port + 1) } })
   children.add(child)
   await until(`${company} is open`, () => fetch(`http://127.0.0.1:${port}/api/door`).then((r) => r.ok, () => false))
   return { company, password, address: `127.0.0.1:${port}` }

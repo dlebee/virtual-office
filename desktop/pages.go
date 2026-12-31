@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"office/desktop/google"
 )
 
 //go:embed all:client
@@ -95,7 +97,7 @@ type site struct {
 	*offices
 	coming     map[*office]*page // the nil office is the rail
 	notify     func(o *office, title, body, channel string)
-	google     func(ctx context.Context, nonce string) (idToken string, err error)
+	google     func(ctx context.Context, client, nonce string) (google.Answer, error)
 	stopGoogle context.CancelFunc // of the last one that asked
 	railPage   http.Handler
 	clientPage http.Handler
@@ -305,11 +307,11 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 		}
 		s.notify(o, message.Title, message.Body, message.Channel)
 	case "signInWithGoogle":
-		var nonce string
-		if err := json.Unmarshal(body, &nonce); err != nil {
+		var ask struct{ Client, Nonce string }
+		if err := json.Unmarshal(body, &ask); err != nil {
 			return nil, err
 		}
-		return s.signInWithGoogle(o, nonce)
+		return s.signInWithGoogle(o, ask.Client, ask.Nonce)
 	default:
 		return nil, errors.New("no such call: " + what)
 	}
@@ -317,7 +319,7 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 }
 
 // signInWithGoogle waits for the person in the browser. It stops when anybody asks again, or when the page goes away.
-func (s *site) signInWithGoogle(o *office, nonce string) (string, error) {
+func (s *site) signInWithGoogle(o *office, client, nonce string) (google.Answer, error) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	s.mu.Lock()
@@ -328,5 +330,5 @@ func (s *site) signInWithGoogle(o *office, nonce string) (string, error) {
 	page := o.page
 	s.mu.Unlock()
 	defer context.AfterFunc(page.ctx, stop)()
-	return s.google(ctx, nonce)
+	return s.google(ctx, client, nonce)
 }

@@ -35,10 +35,11 @@ export type Shell = {
   /** The microphone and the camera are off. May come more than once. */
   callEnded(): void
   /**
-   * Optional: signs somebody in with Google in the browser of the computer, and gives the ID token with this nonce in it.
+   * Optional: lets somebody sign in with Google in the browser of the computer, for the client of this office at Google.
+   * The office gets the ID token for what comes back, with this nonce in it.
    * Rejects with something that people can read. A new call ends the one before.
    */
-  signInWithGoogle?(nonce: string): Promise<string>
+  signInWithGoogle?(ask: { nonce: string; client: string }): Promise<{ code: string; verifier: string; redirect: string }>
 
   // And these take a function, once, which the shell calls:
 

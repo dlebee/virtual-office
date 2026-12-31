@@ -26,7 +26,8 @@ import (
 // fakeGoogle signs what Google would. The app talks to it in desktop/google; here we only need its tokens.
 type fakeGoogle struct {
 	*httptest.Server
-	key *rsa.PrivateKey
+	key   *rsa.PrivateKey
+	asked atomic.Int32 // for tokens
 }
 
 func newFakeGoogle(t *testing.T) *fakeGoogle {
@@ -35,11 +36,19 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 	f := &fakeGoogle{key: key}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		respond(w, map[string]any{"issuer": f.URL, "authorization_endpoint": f.URL, "token_endpoint": f.URL,
+		respond(w, map[string]any{"issuer": f.URL, "authorization_endpoint": f.URL, "token_endpoint": f.URL + "/token",
 			"jwks_uri": f.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
 	})
 	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, _ *http.Request) {
 		respond(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &f.key.PublicKey, KeyID: "1", Algorithm: "RS256", Use: "sig"}}})
+	})
+	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) { // here the code is the token
+		if r.FormValue("client_id") != "client" || r.FormValue("client_secret") != "hush" || r.FormValue("code_verifier") != "verifier" || r.FormValue("redirect_uri") != appRedirect {
+			http.Error(w, `{"error": "invalid_grant"}`, http.StatusBadRequest)
+			return
+		}
+		f.asked.Add(1)
+		respond(w, map[string]string{"access_token": "x", "token_type": "Bearer", "id_token": r.FormValue("code")})
 	})
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(f.Close)
@@ -74,7 +83,7 @@ func openOffice(t *testing.T, google *fakeGoogle, store Store, allow, admins []s
 	config.fill()
 	ok(t, config.check())
 	site := httptest.NewUnstartedServer(nil)
-	google2, err := newGoogleAuth(google.URL, "http://"+site.Listener.Addr().String()+", https://Office.example.com:443/", testTokenKey, []string{"client", "another client of ours"}, allow)
+	google2, err := newGoogleAuth(google.URL, "http://"+site.Listener.Addr().String()+", https://Office.example.com:443/", testTokenKey, "client", "hush", allow)
 	ok(t, err)
 	tokens, err := newTokens(testTokenKey, google2.Grant())
 	ok(t, err)
@@ -127,11 +136,17 @@ func (o *testOffice) challenge() string {
 	return got.Challenge
 }
 
+const appRedirect = "http://127.0.0.1:50000"
+
+func loginWith(challenge, value, code string) Login {
+	return Login{Challenge: challenge, Value: value, Code: code, Verifier: "verifier", Redirect: appRedirect}
+}
+
 // login is what the app sends after it was at Google, connected to this address.
 func (o *testOffice) login(address string, is map[string]any) Login {
 	o.t.Helper()
 	challenge := o.challenge()
-	return Login{Challenge: challenge, Value: appValue, IDToken: o.google.token(o.google.key, nonceFor(challenge, address, appValue), is)}
+	return loginWith(challenge, appValue, o.google.token(o.google.key, nonceFor(challenge, address, appValue), is))
 }
 
 func (o *testOffice) signInAs(is map[string]any, old string) answer {
@@ -219,8 +234,8 @@ func TestGoogleSignIn(t *testing.T) {
 	if o.post("/api/renew", map[string]string{"token": in.Token}).Status != 200 {
 		t.Fatal("the token does not work")
 	}
-	if got := o.signInAs(map[string]any{"email": "a@gluwa.com", "hd": "gluwa.com", "aud": "another client of ours", "azp": "another client of ours"}, ""); got.Status != 200 {
-		t.Fatalf("our other app: %+v", got)
+	if got := o.post("/api/google/challenge", map[string]string{}); !strings.Contains(got.Text, `"client":"client"`) || strings.Contains(got.Text, "hush") {
+		t.Fatal("the app needs the client, and never the secret: " + got.Text)
 	}
 
 	// What must not be in the token.
@@ -239,20 +254,25 @@ func TestGoogleSignIn(t *testing.T) {
 	other, err := rsa.GenerateKey(rand.Reader, 2048)
 	ok(t, err)
 	forged := o.login(o.site.URL, alex)
-	forged.IDToken = google.token(other, nonceFor(forged.Challenge, o.site.URL, appValue), alex)
+	forged.Code = google.token(other, nonceFor(forged.Challenge, o.site.URL, appValue), alex)
 	if o.post("/api/login", forged).Status != 401 {
 		t.Error("a forged signature works")
 	}
 
 	// Once, and only with everything that the app has.
-	login := o.login(o.site.URL, alex)
-	noValue, otherValue, otherChallenge := login, login, login
-	noValue.Value, otherValue.Value, otherChallenge.Challenge = "", strings.Repeat("cd", 32), o.challenge()
-	for _, bad := range []Login{noValue, otherValue, otherChallenge} {
-		if o.post("/api/login", bad).Status != 401 {
-			t.Fatalf("got in with %+v", bad)
+	for name, change := range map[string]func(*Login){
+		"no value": func(l *Login) { l.Value = "" }, "another value": func(l *Login) { l.Value = strings.Repeat("cd", 32) },
+		"another challenge": func(l *Login) { l.Challenge = o.challenge() }, "no code": func(l *Login) { l.Code = "" },
+		"no verifier": func(l *Login) { l.Verifier = "" }, "another redirect": func(l *Login) { l.Redirect = "https://evil.com" },
+	} {
+		login := o.login(o.site.URL, alex)
+		change(&login)
+		if o.post("/api/login", login).Status != 401 {
+			t.Errorf("got in with %s", name)
 		}
 	}
+	login := o.login(o.site.URL, alex)
+	before := google.asked.Load()
 	var group sync.WaitGroup
 	var in2 atomic.Int32
 	for range 8 {
@@ -265,6 +285,9 @@ func TestGoogleSignIn(t *testing.T) {
 	group.Wait()
 	if in2.Load() != 1 {
 		t.Fatalf("one sign-in worked %d times", in2.Load())
+	}
+	if asked := google.asked.Load() - before; asked != 1 {
+		t.Fatalf("asked Google %d times", asked)
 	}
 	late := o.login(o.site.URL, alex)
 	g := o.auth.(*googleAuth)
@@ -284,7 +307,7 @@ func TestGoogleSignIn(t *testing.T) {
 			t.Fatal("anybody can get the key")
 		}
 	}
-	if other, err := newGoogleAuth("", "https://a.example.com", testTokenKey+"x", nil, []string{"gluwa.com"}); err != nil || other.Key() == key || other.Grant() == o.auth.Grant() {
+	if other, err := newGoogleAuth("", "https://a.example.com", testTokenKey+"x", "client", "hush", []string{"gluwa.com"}); err != nil || other.Key() == key || other.Grant() == o.auth.Grant() {
 		t.Fatal("another token key does not change the key")
 	}
 	// Signing in again keeps the end of the token near; renewing does not move it.
@@ -319,10 +342,9 @@ func TestOfficesCannotUseEachOthersSignIns(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	// It also picks the value, or says that it is the real one.
-	challenge := real.challenge()
-	token := google.token(google.key, nonceFor(challenge, evil.site.URL, appValue), alex)
 	for _, value := range []string{appValue, evil.site.URL + "\n" + appValue, hashOf(appValue)} {
-		data, _ := json.Marshal(Login{Challenge: challenge, Value: value, IDToken: token})
+		challenge := real.challenge()
+		data, _ := json.Marshal(loginWith(challenge, value, google.token(google.key, nonceFor(challenge, evil.site.URL, appValue), alex)))
 		req, _ := http.NewRequest("POST", real.site.URL+"/api/login", bytes.NewReader(data))
 		req.Host = strings.TrimPrefix(evil.site.URL, "http://")
 		req.Header.Set("Origin", evil.site.URL)
@@ -335,8 +357,8 @@ func TestOfficesCannotUseEachOthersSignIns(t *testing.T) {
 		}
 	}
 	// A challenge with the address of the real one hidden in it. The app refuses that, too.
-	hidden := challenge + "\n" + real.site.URL
-	if real.post("/api/login", Login{Challenge: hidden, Value: appValue, IDToken: google.token(google.key, nonceFor(hidden, evil.site.URL, appValue), alex)}).Status != 401 {
+	hidden := real.challenge() + "\n" + real.site.URL
+	if real.post("/api/login", loginWith(hidden, appValue, google.token(google.key, nonceFor(hidden, evil.site.URL, appValue), alex))).Status != 401 {
 		t.Fatal("relayed with a made-up challenge")
 	}
 	// All its own addresses work.

@@ -20,18 +20,21 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"golang.org/x/oauth2"
 )
 
 // googleAuth lets in who is on the list. Google says who somebody is. The key for calls and chats comes from us, so
 // unlike with a password, whoever has this server could read them.
 //
-// The app signs people in with Google by itself, and brings us an ID token. All offices accept tokens for the same app,
-// so another office could try to use a token that it got here. That is what the nonce in the token is for: the app makes
-// it from our challenge, which works once, and the address that it is connected to. See nonceFor.
+// The app opens Google for the client that we name, and brings us the code that Google gave it. We get the ID token for
+// that, with our secret, so nothing about Google is in the app. Offices may share a client, so another one could try to
+// use a sign-in that it got here. That is what the nonce in the token is for: the app makes it from our challenge, which
+// works once, and the address that it is connected to. See nonceFor.
 type googleAuth struct {
 	key, salt string // the salt says which key it is
 	issuer    string
-	clients   []string // the apps
+	client    string // at Google, of the type "Desktop app"
+	secret    string
 	allow     []string
 	addresses []string // of this office, as people type them
 
@@ -45,8 +48,6 @@ type googleAuth struct {
 const (
 	challengeLife  = 10 * time.Minute
 	mostChallenges = 10_000
-
-	ourApp = "469043082480-k75gjfrulrcmq6dhbvqghhni2d8b7197.apps.googleusercontent.com" // also in packaging/app.env
 )
 
 var googleIssuer = "https://accounts.google.com" // only a build with the tag fakegoogle can change it
@@ -56,17 +57,17 @@ var (
 	errNotListed   = errors.New("you are not on the list of this office anymore")
 )
 
-func newGoogleAuth(issuer, addresses, tokenKey string, clients, allow []string) (*googleAuth, error) {
+func newGoogleAuth(issuer, addresses, tokenKey, client, secret string, allow []string) (*googleAuth, error) {
 	if len(allow) == 0 {
 		return nil, errors.New("google.allow in the configuration is empty, so nobody could sign in")
 	}
-	if len(clients) == 0 {
-		clients = []string{ourApp}
+	if client == "" || secret == "" {
+		return nil, errors.New("OFFICE_GOOGLE_CLIENT_ID and OFFICE_GOOGLE_CLIENT_SECRET are missing; Google Cloud gives both for a client of the type Desktop app")
 	}
 	mac := hmac.New(sha256.New, []byte(tokenKey))
 	mac.Write([]byte("calls and chats"))
 	key := hex.EncodeToString(mac.Sum(nil))
-	g := &googleAuth{key: key, salt: hashOf(key)[:32], issuer: issuer, clients: clients, allow: allow, challenges: map[string]time.Time{}}
+	g := &googleAuth{key: key, salt: hashOf(key)[:32], issuer: issuer, client: client, secret: secret, allow: allow, challenges: map[string]time.Time{}}
 	for text := range strings.SplitSeq(addresses, ",") {
 		address, err := cleanAddress(text)
 		if err != nil {
@@ -168,23 +169,25 @@ func (g *googleAuth) challenge() string {
 	return challenge
 }
 
-func (g *googleAuth) waiting(challenge string) bool {
+// take uses up a challenge.
+func (g *googleAuth) take(challenge string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	ends, ok := g.challenges[challenge]
+	delete(g.challenges, challenge)
 	return ok && time.Now().Before(ends)
 }
 
 // nonceFor is what the app has Google sign. An office that passes on our challenge as its own gets a token for its own
-// address, which does not work here. The value is only known to the app until it signs in, so the token alone is no
+// address, which does not work here. The value is only known to the app until it signs in, so the code alone is no
 // use to anybody. The same is in client/src/keys.ts.
 func nonceFor(challenge, address, value string) string {
 	return hashOf(challenge + "\n" + address + "\n" + value)
 }
 
-// Identify looks at the ID token. It may have to get Google's keys first.
+// Identify asks Google who it is. Every challenge gets one try, so nobody can make us ask again and again.
 func (g *googleAuth) Identify(ctx context.Context, login Login) (who Account, err error) {
-	if !g.waiting(login.Challenge) || !validProof.MatchString(login.Value) {
+	if !validProof.MatchString(login.Value) || !validRedirect.MatchString(login.Redirect) || login.Code == "" || !g.take(login.Challenge) {
 		return who, errGoogleAgain
 	}
 	failed := func(err error) (Account, error) {
@@ -195,7 +198,15 @@ func (g *googleAuth) Identify(ctx context.Context, login Login) (who Account, er
 	if err != nil {
 		return failed(err)
 	}
-	token, err := provider.Verifier(&oidc.Config{SkipClientIDCheck: true}).Verify(ctx, login.IDToken) // we have several; see below
+	at := provider.Endpoint()
+	at.AuthStyle = oauth2.AuthStyleInParams
+	app := oauth2.Config{ClientID: g.client, ClientSecret: g.secret, Endpoint: at, RedirectURL: login.Redirect}
+	given, err := app.Exchange(webContext(ctx), login.Code, oauth2.VerifierOption(login.Verifier))
+	if err != nil {
+		return failed(err)
+	}
+	idToken, _ := given.Extra("id_token").(string)
+	token, err := provider.Verifier(&oidc.Config{ClientID: g.client}).Verify(ctx, idToken)
 	if err != nil {
 		return failed(err)
 	}
@@ -209,7 +220,7 @@ func (g *googleAuth) Identify(ctx context.Context, login Login) (who Account, er
 	if err := token.Claims(&said); err != nil {
 		return failed(err)
 	}
-	if len(token.Audience) != 1 || !slices.Contains(g.clients, token.Audience[0]) || said.App != "" && said.App != token.Audience[0] {
+	if len(token.Audience) != 1 || token.Audience[0] != g.client || said.App != "" && said.App != token.Audience[0] {
 		return failed(errors.New("the token is for another app"))
 	}
 	if age := time.Since(token.IssuedAt); age > challengeLife || age < -time.Minute {
@@ -235,22 +246,15 @@ func (g *googleAuth) Identify(ctx context.Context, login Login) (who Account, er
 	return who, nil
 }
 
-// Check uses up the challenge, and the ID token with it.
-func (g *googleAuth) Check(login Login) error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if ends, ok := g.challenges[login.Challenge]; !ok || time.Now().After(ends) {
-		return errGoogleAgain
-	}
-	delete(g.challenges, login.Challenge)
-	return nil
-}
+func (g *googleAuth) Check(Login) error { return nil } // Identify did
 
 func googleFromEnv(config *Config) (*googleAuth, error) {
-	return newGoogleAuth(googleIssuer, os.Getenv("OFFICE_URL"), os.Getenv("OFFICE_TOKEN_KEY"), config.Google.Clients, config.Google.Allow)
+	return newGoogleAuth(googleIssuer, os.Getenv("OFFICE_URL"), os.Getenv("OFFICE_TOKEN_KEY"),
+		os.Getenv("OFFICE_GOOGLE_CLIENT_ID"), os.Getenv("OFFICE_GOOGLE_CLIENT_SECRET"), config.Google.Allow)
 }
 
 var (
-	validDomain = regexp.MustCompile(`^(\*\*?\.)?([a-z0-9-]+\.)+[a-z0-9-]+$`)
-	validEmail  = regexp.MustCompile(`^[^@\s]+@([a-z0-9-]+\.)+[a-z0-9-]+$`)
+	validRedirect = regexp.MustCompile(`^http://127\.0\.0\.1:[0-9]{1,5}$`)
+	validDomain   = regexp.MustCompile(`^(\*\*?\.)?([a-z0-9-]+\.)+[a-z0-9-]+$`)
+	validEmail    = regexp.MustCompile(`^[^@\s]+@([a-z0-9-]+\.)+[a-z0-9-]+$`)
 )

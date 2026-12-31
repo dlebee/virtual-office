@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 
@@ -10,10 +11,11 @@ import (
 
 func main() {
 	google.Fake(os.Getenv("OFFICE_FAKE_GOOGLE"))
-	token, err := google.SignIn(context.Background(), google.Client{ID: "client"}, os.Args[1], func(url string) error { fmt.Println("OPEN " + url); return nil })
+	answer, err := google.SignIn(context.Background(), os.Args[2], os.Args[1], func(url string) error { fmt.Println("OPEN " + url); return nil })
 	if err != nil {
 		fmt.Println("ERROR " + err.Error())
 		return
 	}
-	fmt.Println("TOKEN " + token)
+	data, _ := json.Marshal(answer)
+	fmt.Println("ANSWER " + string(data))
 }

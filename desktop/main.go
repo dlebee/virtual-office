@@ -14,11 +14,7 @@ import (
 )
 
 // Set when it is built; see packaging/ldflags.sh.
-var (
-	version            = "dev"
-	googleClientID     string
-	googleClientSecret string
-)
+var version = "dev"
 
 const (
 	appID    = "app.office.desktop"

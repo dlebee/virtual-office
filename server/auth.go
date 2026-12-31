@@ -23,7 +23,7 @@ type Auth interface {
 	Describe() map[string]string
 	// Identify says who it is, as far as this way knows. It may take a moment.
 	Identify(context.Context, Login) (Account, error)
-	// Check looks at the password, or uses up the sign-in. It is quick, as only one at a time is checked.
+	// Check looks at the password. It is quick, as only one at a time is checked.
 	Check(Login) error
 	// Allowed says whether somebody who signed in before may still come in.
 	Allowed(Account) error

@@ -134,7 +134,7 @@ func routes(server *Server, mediaPort int) http.Handler {
 				http.Error(w, "too many sign-ins from your address; try again in a few minutes", http.StatusTooManyRequests)
 				return
 			}
-			respond(w, map[string]string{"challenge": challenge})
+			respond(w, map[string]string{"challenge": challenge, "client": google.client})
 		})
 		mux.HandleFunc("GET /join/{id}", serveJoin(os.Getenv("OFFICE_APP_URL")))
 	}

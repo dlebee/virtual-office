@@ -23,8 +23,7 @@ type Config struct {
 
 	// Who gets in with OFFICE_AUTH=google, and who of them may invite guests. Not for clients.
 	Google struct {
-		Allow   []string `yaml:"allow"`
-		Clients []string `yaml:"clients"` // the apps, if not ours
+		Allow []string `yaml:"allow"`
 	} `yaml:"google" json:"-"`
 	Admins []string `yaml:"admins" json:"-"`
 

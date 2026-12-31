@@ -19,7 +19,9 @@ type Login struct {
 	Token string `json:"token"` // an old one, if they have it
 	Proof string `json:"proof"` // of the password; of the secret and the code for an invitation
 	// Google
-	IDToken   string `json:"idToken"`
+	Code      string `json:"code"`      // from Google
+	Verifier  string `json:"verifier"`  // of the code (PKCE)
+	Redirect  string `json:"redirect"`  // where the app got the code
 	Challenge string `json:"challenge"` // of ours
 	Value     string `json:"value"`     // of the app; see nonceFor
 	// an invitation

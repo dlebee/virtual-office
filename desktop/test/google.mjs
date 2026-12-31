@@ -20,7 +20,7 @@ const google = createServer(async (request, response) => {
   for await (const part of request) body += part
   const form = new URLSearchParams(body)
   const asked = codes.get(form.get('code'))
-  if (createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url') !== asked?.get('code_challenge')) return answer({ error: 'invalid_grant' }, 400)
+  if (form.get('client_secret') !== 'hush' || createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url') !== asked?.get('code_challenge')) return answer({ error: 'invalid_grant' }, 400)
   const now = Math.floor(Date.now() / 1000)
   const text = `${base64({ alg: 'RS256', kid: '1' })}.${base64({
     iss: GOOGLE, aud: 'client', azp: 'client', sub: '1', email: 'alex@example.com', hd: 'example.com', email_verified: true, name: 'Alex',
@@ -51,14 +51,14 @@ await test(240, async () => {
   await press(app, id, 'Sign in with Google')
   const first = await opened(app)
   const [one, two] = ['1', '2'].map((digit) => digit.repeat(64))
-  const ask = (nonce) => app.run(id, (nonce) => { window.asked = window.desktop.signInWithGoogle(nonce).then((token) => 'signed in', (error) => error.message) }, nonce)
+  const ask = (nonce) => app.run(id, (nonce) => { window.asked = window.desktop.signInWithGoogle({ nonce, client: 'client' }).then(() => 'signed in', (error) => error.message) }, nonce)
   await ask(one)
   const second = await opened(app)
   assert.equal(await agree(first), 'nobody there')
   await ask(two)
   assert.equal((await opened(app)).get('nonce'), two)
   assert.equal(await agree(second), 'nobody there')
-  assert.equal(await app.run(id, async () => { void window.desktop.signInWithGoogle('short').catch((e) => { window.said = e.message }); return window.asked }), 'signing in with Google was stopped')
+  assert.equal(await app.run(id, async () => { void window.desktop.signInWithGoogle({ nonce: 'short', client: 'client' }).catch((e) => { window.said = e.message }); return window.asked }), 'signing in with Google was stopped')
   await until('a wrong nonce is refused', () => app.run(id, () => window.said === 'the nonce for Google is not right'))
   step('asking again ends the sign-in before, and it says so')
 

@@ -68,12 +68,12 @@ func run() error {
 			}
 		}},
 	})
-	site.google = func(ctx context.Context, nonce string) (string, error) {
-		token, err := google.SignIn(ctx, google.Client{ID: googleClientID, Secret: googleClientSecret}, nonce, browser(app))
+	site.google = func(ctx context.Context, client, nonce string) (google.Answer, error) {
+		said, err := google.SignIn(ctx, client, nonce, browser(app))
 		if err == nil {
 			application.InvokeAsync(come) // from the browser
 		}
-		return token, err
+		return said, err
 	}
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "Office", Width: 1428, Height: 860, MinWidth: 968, MinHeight: 600,

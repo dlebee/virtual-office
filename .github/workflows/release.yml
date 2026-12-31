@@ -113,8 +113,6 @@ jobs:
       - run: cd "$APP_DIR" && go vet ./... && go test ./...
 
       - name: Build universal app
-        env:
-          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: packaging/macos/build-app.sh "$VERSION" build
 
       - name: Check the app reports this version
@@ -232,8 +230,6 @@ jobs:
 
       - name: Build
         shell: bash
-        env:
-          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           ldflags="$(packaging/ldflags.sh "$VERSION")"
@@ -345,8 +341,6 @@ jobs:
       - name: Install what the build needs
         run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends desktop-file-utils
       - name: Build the package
-        env:
-          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: packaging/linux/build-deb.sh "$VERSION" dist "$ARCH"
       # Debian brings Chromium. In Ubuntu's containers there is no browser, and the app has to say so.
       - name: Install and start it on clean systems

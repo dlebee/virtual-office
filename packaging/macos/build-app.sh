@@ -30,8 +30,6 @@ done
 rm -rf "${OUT:?}/${APP_NAME:?}.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create -output "$APP/Contents/MacOS/$APP_FILE" "$BUILD/arm64" "$BUILD/amd64"
-# go build says nothing when the variable it should set isn't there.
-[ -z "$GOOGLE_CLIENT_ID" ] || grep -qF "$GOOGLE_CLIENT_ID" "$APP/Contents/MacOS/$APP_FILE" || { echo "the Google client id did not get into the app" >&2; exit 1; }
 cp "$SRC/build/darwin/icons.icns" "$APP/Contents/Resources/icons.icns"
 [ ! -f "$SRC/build/darwin/Assets.car" ] || cp "$SRC/build/darwin/Assets.car" "$APP/Contents/Resources/Assets.car"
 
