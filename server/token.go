@@ -31,9 +31,10 @@ type claims struct {
 	Grant string `json:"grant"`
 
 	// Only with Google: the confirmed address, the company, and which of their computers this is.
-	Email    string `json:"email,omitempty"`
-	Domain   string `json:"hd,omitempty"`
-	Computer string `json:"computer,omitempty"`
+	Email       string `json:"email,omitempty"`
+	Domain      string `json:"hd,omitempty"`
+	Computer    string `json:"computer,omitempty"`
+	MeetSession string `json:"meetSession,omitempty"` // opaque reference, never a Google token
 
 	Guest bool `json:"guest,omitempty"` // the subject is the invitation
 }

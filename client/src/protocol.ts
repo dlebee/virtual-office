@@ -3,7 +3,7 @@ import { desktop } from './desktop'
 /** Every version of the protocol from the oldest to the newest. What a new one means is in server/protocol.go. */
 export type Protocol = { oldest: number; newest: number }
 
-const OURS: Protocol = { oldest: 2, newest: 2 }
+const OURS: Protocol = { oldest: 2, newest: 3 }
 const UNSAID: Protocol = { oldest: 2, newest: 2 } // of servers from before they said it
 
 /** Empty in the tests, which run without the desktop app. */

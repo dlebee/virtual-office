@@ -4,6 +4,7 @@ export type CommonArea = { id: string; name: string; spots: number[] | null; cen
 /** The higher `center` is, the closer it is to the courtyard. */
 export type Team = { id: string; name: string; desks: number; spots: number[] | null; center?: number }
 export type Config = {
+  callProviders?: ('meet' | 'livekit')[]
   company: string
   hallwaySpots: number[] | null
   extraSpots: number
@@ -55,6 +56,6 @@ export type State = {
   /** The hidden call we are in. Nobody else is told. */
   ghost: { id: string; members: string[] } | null
 }
-export type CallInfo = { room: string; token: string }
+export type CallInfo = { place?: string; provider?: 'meet' | 'livekit'; starting?: boolean; meet?: string; room: string; token: string }
 
 export const areaOf = (place: string) => place.split('/')[0]

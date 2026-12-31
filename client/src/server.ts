@@ -7,7 +7,7 @@ import type { Config } from './types'
 export type Session = { server: string; login: Login; config: Config; you: You }
 /** What the server knows about us. `name` is from Google, or the one of a guest. */
 export type You = { name?: string; email?: string; admin: boolean; guest: boolean }
-type Door = { company: string; protocol?: Protocol; version?: string; auth: { mode: string; salt: string } }
+type Door = { meet?: boolean; company: string; protocol?: Protocol; version?: string; auth: { mode: string; salt: string } }
 /** An office that answered. */
 export type Found = { server: string; door: Door }
 
@@ -109,11 +109,11 @@ export async function connect({ server, door }: Found, password?: string): Promi
 export type GoogleSignIn = { challenge: string; value: string; code: string; verifier: string; redirect: string }
 
 /** Lets the person sign in with Google, in the browser. */
-export async function askGoogle({ server }: Found): Promise<GoogleSignIn> {
+export async function askGoogle({ server, door }: Found): Promise<GoogleSignIn> {
   if (!desktop.signInWithGoogle) throw new Error('Signing in with Google needs the desktop app.')
   const { challenge, client } = await post<{ challenge: string; client: string }>(server, 'google/challenge', {})
   const { value, nonce } = await newNonce(challenge, server)
-  return { challenge, value, ...await desktop.signInWithGoogle({ nonce, client }) }
+  return { challenge, value, ...await desktop.signInWithGoogle({ nonce, client, ...(door.meet && { meet: true }) }) }
 }
 
 export async function finishGoogle({ server, door }: Found, google: GoogleSignIn) {

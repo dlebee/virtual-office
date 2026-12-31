@@ -67,7 +67,7 @@ func TestSignIn(t *testing.T) {
 		}
 	}))
 	challenge := sha256.Sum256([]byte(said.Verifier))
-	if err != nil || said.Code != "right" || said.Redirect != redirect || asked.Get("client_id") != "client" || asked.Get("nonce") != nonce ||
+	if err != nil || asked.Get("scope") != "openid email profile" || said.Code != "right" || said.Redirect != redirect || asked.Get("client_id") != "client" || asked.Get("nonce") != nonce ||
 		asked.Get("code_challenge") != base64.RawURLEncoding.EncodeToString(challenge[:]) || asked.Get("code_challenge_method") != "S256" {
 		t.Fatalf("%+v %v", said, err)
 	}
@@ -107,5 +107,15 @@ func TestRefusals(t *testing.T) {
 	started := time.Now()
 	if _, err := SignIn(ctx, "client", nonce, func(string) error { cancel(); return nil }); err == nil || time.Since(started) > 3*time.Second {
 		t.Fatal("does not stop", err)
+	}
+}
+
+func TestMeetScope(t *testing.T) {
+	asked := &url.Values{}
+	_, err := Authorize(context.Background(), "client", nonce, true, opener(asked, func(back, state string) {
+		visit(t, back+"/?code=ok&state="+state, nil)
+	}))
+	if err != nil || asked.Get("scope") != "openid email profile https://www.googleapis.com/auth/meetings.space.created" {
+		t.Fatal(err, asked)
 	}
 }

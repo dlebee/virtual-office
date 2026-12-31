@@ -81,8 +81,9 @@ func run() error {
 	site.notify = func(o *office, title, body, channel string) {
 		offices.send("notify", map[string]any{"title": title, "body": body, "office": o.ID, "channel": channel})
 	}
-	site.google = func(ctx context.Context, client, nonce string) (google.Answer, error) {
-		return google.SignIn(ctx, client, nonce, func(address string) error {
+	site.openMeet = func(address string) error { return exec.Command("xdg-open", address).Run() }
+	site.google = func(ctx context.Context, client, nonce string, meet bool) (google.Answer, error) {
+		return google.Authorize(ctx, client, nonce, meet, func(address string) error {
 			return exec.Command("xdg-open", address).Run()
 		})
 	}

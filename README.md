@@ -3,7 +3,7 @@
 A small virtual office, seen from above. Everybody is a robot that can take a desk, walk around and meet others.
 It is an experiment, and "3d virtual office" is only a code name.
 
-- `server/`: the Go server. It knows who is where, and runs LiveKit for calls.
+- `server/`: the Go server. It knows who is where, and runs LiveKit when enabled.
 - `client/`: what people see (Preact and Three.js).
 - `desktop/`: the app around it (Go). Wails makes its window on macOS and Windows. On Linux it is a window of Chrome or
   Chromium, as the WebKit of Ubuntu and Debian has no calls.
@@ -27,7 +27,7 @@ System Settings > Privacy & Security. macOS asks for the camera and the micropho
 
 ## How it works
 
-**Meeting spots.** The camera and the microphone are only on at a meeting spot, for the people at that spot. Nobody
+**Meeting spots.** With LiveKit, the camera and the microphone are only on at a meeting spot, for the people at that spot. Nobody
 sees or hears you at a desk or on the way. Every team has a couch in its office to meet on, there are places around the
 fountain in the courtyard, and the common areas have larger ones. People can add more spots while the office is open. Those close when
 the last person leaves.
@@ -41,8 +41,8 @@ configuration.
 when everyone leaves.
 
 **Several offices.** The bar at the left has every office you are in, and + adds one. All of them stay connected and send
-notifications, but only one at a time has the camera and the microphone. Cmd+1 to Cmd+9 (Ctrl elsewhere) change
-between them. On a Mac, closing the window ends your call, and messages still arrive.
+notifications, but only one LiveKit call at a time has the camera and the microphone. Cmd+1 to Cmd+9 (Ctrl elsewhere) change
+between them. On a Mac, closing the window ends your LiveKit call, and messages still arrive.
 
 Scroll out on the map as far as it goes, pause, and scroll out once more to see the offices next to each other. Scroll in on
 one, or click its name, to go back to only that one. The button with two panes in the bar does the same. A click in an
@@ -68,6 +68,33 @@ side needs an update, before anybody signs in. The ranges and what each version 
 `OFFICE_STORE` says what outlives a restart: `memory` keeps nothing, `file` keeps the desks. Chats are never written
 to the disk. Another way to keep things, such as a database, is another `Store` in `server/store.go`.
 
+## Call providers
+
+Set `call_providers` in `server/office.yaml` and restart the server. Update the desktop client too.
+
+- `[livekit]` is the default and keeps automatic calls at meeting spots.
+- `[meet]` runs without a LiveKit server or media ports. For local setup, run `cd client && npm install` to skip the LiveKit installation in `make setup`.
+- `[meet, livekit]` starts each occupied spot on Meet. Reverse the order to start on LiveKit.
+  Members can switch the whole spot, including a ghost meeting. Each person clicks to join either call.
+
+**Google Meet.** Use `OFFICE_AUTH=google` with the desktop client. Enable the Google Meet REST API in the OAuth
+client's Cloud project and allow `https://www.googleapis.com/auth/meetings.space.created` on the consent screen.
+Grant Meet access at Google sign-in. The first authorized person to enter a spot automatically creates one
+meeting for everyone there. A guest arriving first waits for an authorized person. Click **Join Google Meet**
+to open the call in the system browser. Leave the call separately in Meet. Emptying the spot or switching
+providers clears the office link but does not end the Google call or revoke membership.
+
+**Automatic invitations.** The server holds the Google credentials in memory for the office session
+(up to 30 days). Sign in again after a server restart. The server uses the organizer's grant
+to [add members](https://developers.google.com/workspace/meet/api/guides/meeting-space-members) by verified
+Google email as they enter. This shares their addresses with Google for the host's meeting, including people
+already at the spot. It sends no Calendar or email invitations. Tell your team before enabling this feature.
+
+Personal Gmail and other Workspace accounts must still be allowed into the office. Google controls admission.
+Guest passes have no verified email. Guests and anyone Google cannot add automatically
+(for example after the host token expires) can use the same button and may need host approval.
+Meet handles its own media, permissions and encryption.
+
 ## Signing in
 
 `OFFICE_AUTH` chooses the way: one password for everybody (`password`), or Google (`google`).
@@ -76,13 +103,13 @@ to the disk. Another way to keep things, such as a database, is another `Store` 
 
 - A proof, which goes to the server. If it is right, the server answers with an access token: a JWT that it signed,
   which says who you are. The client uses that from then on. The server only has a hash of the proof.
-- A key, which never leaves the client. Calls and chats are encrypted with keys made from it, so the server passes
+- A key, which never leaves the client. LiveKit calls and chats are encrypted with keys made from it, so the server passes
   them on but cannot read them. It does see who is where, and who writes to whom.
 
 **Google.** Google says who you are, and `google.allow` in `office.yaml` says who may come in. There is no
 password. You can be here with several computers at the same time. After a month, Google is asked again.
 
-The server gives the key for calls and chats to whoever it lets in, guests too. Nobody in between can read them, but
+The server gives the key for LiveKit calls and chats to whoever it lets in, guests too. Nobody in between can read them, but
 unlike with a password, whoever controls the server could. The key is made from `OFFICE_TOKEN_KEY` in `server/.env`: set that
 to the output of `openssl rand -hex 32`, and keep it secret.
 

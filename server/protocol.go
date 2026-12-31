@@ -14,13 +14,14 @@ var version = "dev" // set by the build
 // newest, and raise oldest once the old way does not work any more.
 //
 //	2: the server exchanges the code from Google (0.1.0-test.6)
+//	3: a call can be in Google Meet, and people say when they join the one here. Only offices with Meet need it.
 type Protocol struct {
 	Oldest int `json:"oldest"`
 	Newest int `json:"newest"`
 }
 
 var (
-	protocol = Protocol{Oldest: 2, Newest: 2}
+	protocol = Protocol{Oldest: 2, Newest: 3}
 	unsaid   = Protocol{Oldest: 2, Newest: 2} // of apps from before they said it (up to 0.1.0-test.7)
 )
 

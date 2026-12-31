@@ -170,6 +170,7 @@ export function Door() {
       <form class="door" onSubmit={(e) => { e.preventDefault(); void toGoogle() }}>
         <h1>{there.door.company}</h1>
         <p>{waiting ? 'Go on in your browser, then come back.' : 'This opens your browser.'}</p>
+        {there.door.meet && <small>Allow Meet access to create a call automatically when you enter an empty meeting spot. Google will receive the email addresses of signed-in participants.</small>}
         <button class="gold">{waiting ? 'Open the browser again' : 'Sign in with Google'}</button>
         <small>Guests need no Google account: open the link of your invitation, or go back and paste it.</small>
         <button type="button" class="plain" onClick={restart}>Another office</button>

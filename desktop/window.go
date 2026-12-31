@@ -68,8 +68,9 @@ func run() error {
 			}
 		}},
 	})
-	site.google = func(ctx context.Context, client, nonce string) (google.Answer, error) {
-		said, err := google.SignIn(ctx, client, nonce, browser(app))
+	site.openMeet = browser(app)
+	site.google = func(ctx context.Context, client, nonce string, meet bool) (google.Answer, error) {
+		said, err := google.Authorize(ctx, client, nonce, meet, browser(app))
 		if err == nil {
 			application.InvokeAsync(come) // from the browser
 		}

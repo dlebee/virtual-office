@@ -39,6 +39,11 @@ const page = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Office
 // SignIn opens the browser, waits for the person, and gives what Google said. The ID token will have the nonce in it, and
 // whoever gets the token has to check it. Cancel ctx to stop waiting.
 func SignIn(ctx context.Context, client, nonce string, open func(url string) error) (said Answer, err error) {
+	return Authorize(ctx, client, nonce, false, open)
+}
+
+// Authorize adds Meet access only for offices with automatic Meet links.
+func Authorize(ctx context.Context, client, nonce string, meet bool, open func(string) error) (said Answer, err error) {
 	if client == "" {
 		return said, errors.New("this office does not say how to sign in with Google; it may need an update")
 	}
@@ -91,11 +96,20 @@ func SignIn(ctx context.Context, client, nonce string, open func(url string) err
 	}()
 
 	challenge := sha256.Sum256([]byte(verifier))
-	if err := open(authAddress + "?" + url.Values{
-		"client_id": {client}, "redirect_uri": {redirect}, "response_type": {"code"}, "scope": {"openid email profile"},
+	scope := "openid email profile"
+	if meet {
+		scope += " https://www.googleapis.com/auth/meetings.space.created"
+	}
+	params := url.Values{
+		"client_id": {client}, "redirect_uri": {redirect}, "response_type": {"code"}, "scope": {scope},
 		"state": {state}, "nonce": {nonce}, "prompt": {"select_account"},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"},
-	}.Encode()); err != nil {
+	}
+	if meet {
+		params.Set("access_type", "offline")
+		params.Set("prompt", "select_account consent")
+	}
+	if err := open(authAddress + "?" + params.Encode()); err != nil {
 		return said, fmt.Errorf("cannot open the browser: %w", err)
 	}
 	select {

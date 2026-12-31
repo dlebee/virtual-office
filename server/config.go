@@ -12,6 +12,7 @@ import (
 )
 
 type Config struct {
+	Providers     []string     `yaml:"call_providers" json:"callProviders"`
 	Company       string       `yaml:"company" json:"company"`
 	HallwaySpots  []int        `yaml:"hallway_spots" json:"hallwaySpots"`
 	SharedOffices Shared       `yaml:"shared_offices" json:"sharedOffices"`
@@ -85,6 +86,9 @@ var notInID = regexp.MustCompile(`[^a-z0-9]+`)
 
 // fill works out what a team can leave away: only the name and the number of desks are needed.
 func (c *Config) fill() {
+	if c.Providers == nil {
+		c.Providers = []string{"livekit"}
+	}
 	for _, list := range [][]string{c.Google.Allow, c.Admins} {
 		for i := range list {
 			list[i] = strings.ToLower(strings.TrimSpace(list[i]))
@@ -115,6 +119,16 @@ func (c *Config) fill() {
 func (c *Config) check() error {
 	var problems []error
 	bad := func(format string, args ...any) { problems = append(problems, fmt.Errorf("- "+format, args...)) }
+	if c.Providers != nil && len(c.Providers) == 0 {
+		bad("call_providers needs at least one provider")
+	}
+	seen := map[string]bool{}
+	for _, provider := range c.Providers {
+		if provider != "livekit" && provider != "meet" || seen[provider] {
+			bad("call_providers: use livekit and meet at most once each (got %q)", provider)
+		}
+		seen[provider] = true
+	}
 	spots := func(where string, sizes []int) {
 		for _, size := range sizes {
 			if !validSize(size) {
