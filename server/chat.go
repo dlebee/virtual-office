@@ -17,7 +17,7 @@ type Message struct {
 
 // Chats are kept by channel:
 //
-//	area/<area>     the hallway (everybody), or an office: its team, and whoever is there or has a desk there
+//	area/<area>     the hallway (everybody), or an office: everybody of that department, and whoever is there or has a desk there
 //	spot/<spot>     a meeting spot, until everybody left it
 //	dm/<id>/<id>    two people
 //	ghost/<id>      a ghost meeting, until it ends
@@ -37,8 +37,8 @@ func directChannel(a, b string) string {
 // channels are the chats somebody can read and write now.
 func (b *Building) channels(person *Person) []string {
 	open := []string{"area/" + hall}
-	if person.Team != "" {
-		open = append(open, "area/"+person.Team)
+	for _, team := range person.teams() {
+		open = append(open, "area/"+team)
 	}
 	desk, _, _ := strings.Cut(person.Desk, "/")
 	for _, id := range []string{desk, person.Area} {

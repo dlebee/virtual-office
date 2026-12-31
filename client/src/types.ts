@@ -22,7 +22,9 @@ export type Person = {
   name: string
   /** Without it. */
   called: string
+  /** Their main department, and the others they are in. */
   team: string
+  also: string[]
   avatar: string
   /** Of their clothes, like 5b9bd0. Empty if they did not choose. */
   color: string

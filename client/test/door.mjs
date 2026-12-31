@@ -106,6 +106,7 @@ await finish(async () => {
   assert.ok(await over(), 'no warning for the other address')
   assert.ok(asked.every(([, method]) => method === 'GET'), 'something was sent before they agreed')
   await page.getByLabel('Server').press('Enter')
+  await page.getByLabel('Password').waitFor() // the warning is still there until then
   await password()
   await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent.trim())
   assert.deepEqual(asked.filter(([, method]) => method !== 'GET').map(([origin]) => origin), ['http://other.example.com'], 'agreeing did not sign in there')

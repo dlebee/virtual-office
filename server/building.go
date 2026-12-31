@@ -21,10 +21,11 @@ var sharedID = regexp.MustCompile(`^shared-[0-9]+$`)
 
 // Person is somebody who is in the building now.
 type Person struct {
-	ID   string `json:"id"`   // this character. Somebody has one for each computer they are here with.
-	User string `json:"user"` // who it is: has the desk, and gets the direct messages. Often the same as the ID.
-	Name string `json:"name"` // for others: with the computer if they are here with several
-	Team string `json:"team"` // may be empty
+	ID   string   `json:"id"`   // this character. Somebody has one for each computer they are here with.
+	User string   `json:"user"` // who it is: has the desk, and gets the direct messages. Often the same as the ID.
+	Name string   `json:"name"` // for others: with the computer if they are here with several
+	Team string   `json:"team"` // their main department; may be empty
+	Also []string `json:"also"` // the others they are in
 
 	Called   string `json:"called"` // the name alone
 	Computer string `json:"-"`
@@ -38,6 +39,14 @@ type Person struct {
 	Seat int    `json:"seat"` // which seat of the spot, or where they stand in the hallway
 	Area string `json:"area"` // where they are now
 	At   *Point `json:"at"`   // from the middle of the area, once they walked away from their seat
+}
+
+// teams are all departments of somebody, the main one first.
+func (p *Person) teams() []string {
+	if p.Team == "" {
+		return p.Also
+	}
+	return append([]string{p.Team}, p.Also...)
 }
 
 type Point struct {
@@ -194,15 +203,17 @@ func (b *Building) takeDesk(person *Person, desk string) error {
 	return nil
 }
 
-// giveDesk gives somebody without a desk the first free one of their team, by its number.
+// giveDesk gives somebody without a desk the first free one of their main department, by its number, or else of their others.
 func (b *Building) giveDesk(person *Person) {
-	if person.Desk != "" || person.Team == "" {
+	if person.Desk != "" {
 		return
 	}
-	desks, _, err := b.area(person.Team)
-	for n := 1; err == nil && n <= desks; n++ {
-		if b.takeDesk(person, fmt.Sprintf("%s/desk-%d", person.Team, n)) == nil {
-			return
+	for _, team := range person.teams() {
+		desks, _, err := b.area(team)
+		for n := 1; err == nil && n <= desks; n++ {
+			if b.takeDesk(person, fmt.Sprintf("%s/desk-%d", team, n)) == nil {
+				return
+			}
 		}
 	}
 }

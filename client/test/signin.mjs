@@ -114,7 +114,7 @@ await finish(async () => {
 
   // Alex with two computers
   const mac = await open(browser, SITE); await start(mac); await toBrowser(mac, 'Alex')
-  await mac.locator('input[name=computer]').waitFor(); await mac.getByLabel('Your team').selectOption('product'); await walkIn(mac, 'MacBook')
+  await mac.locator('input[name=computer]').waitFor(); await mac.getByLabel('Your main department').selectOption('product'); await walkIn(mac, 'MacBook')
   const studio = await open(browser, SITE); await start(studio); await toBrowser(studio, 'Alex')
   await studio.locator('input[name=computer]').waitFor(); await walkIn(studio, 'Studio')
   await until(boss, 'two of Alex', () => window.office.state.value.people.filter((p) => p.name.startsWith('Alex · ')).length === 2)

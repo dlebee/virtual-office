@@ -19,8 +19,13 @@ await finish(async () => {
   await ana.screenshot({ path: 'test/door.png' })
   ana.leaving = false
   await Promise.all([signIn(ana), signIn(ben), signIn(cleo)])
-  await Promise.all([enter(ana, 'Ana', 'product'), enter(ben, 'Ben'), enter(cleo, 'Cleo')])
+  await Promise.all([enter(ana, 'Ana', 'product', 'Engineering'), enter(ben, 'Ben'), enter(cleo, 'Cleo')])
   await until(ana, 'everyone is in', () => window.office.state.value.people.length === 3)
+
+  // Ana is in two departments: she has the chats of both, and her desk is in the main one.
+  assert.deepEqual((await person(ben, 'Ana')).also, ['engineering'])
+  await until(ana, 'the chats of both departments', () => ['area/product', 'area/engineering'].every((c) => c in window.office.chats.value))
+  assert.ok(!await ben.evaluate(() => 'area/engineering' in window.office.chats.value), 'Ben has the chat of a department he is not in')
 
   // Joining a team comes with a desk. Clicking another one in the 3D view takes that.
   const { desk: given } = await person(ana, 'Ana')

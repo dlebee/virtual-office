@@ -8,10 +8,16 @@ import { enter, notice } from './office'
 import { address, askGoogle, company, connect, find, finishGoogle, type Found, invitation, join, NoAnswer, openTo, readInvitation, type Session, suggestedServer } from './server'
 
 const PROFILE = keyFor('office.profile')
-export const profile = (): Who => ({ name: '', team: '', computer: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)], color: '', ...JSON.parse(localStorage.getItem(PROFILE) ?? localStorage.getItem('office.profile') ?? '{}') })
+export const profile = (): Who => ({ name: '', team: '', also: [], computer: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)], color: '', ...JSON.parse(localStorage.getItem(PROFILE) ?? localStorage.getItem('office.profile') ?? '{}') })
 export const saveProfile = (who: Who) => localStorage.setItem(PROFILE, JSON.stringify(who))
 
 const THIS_COMPUTER = /Mac/.test(navigator.userAgent) ? 'Mac' : /Windows/.test(navigator.userAgent) ? 'Windows' : 'Linux'
+
+/** Of these, the ones that this office has. */
+function departments({ config }: Session, team: string, also: string[]) {
+  const there = (id: string) => (config.teams ?? []).some((t) => t.id === id)
+  return { team: there(team) ? team : '', also: also.filter((id) => id !== team && there(id)) }
+}
 
 /** First the server and its password, or Google, or an invitation; then who you are. */
 export function Door() {
@@ -27,6 +33,7 @@ export function Door() {
   const [name, setName] = useState(known.name)
   const [computer, setComputer] = useState(known.computer || THIS_COMPUTER)
   const [team, setTeam] = useState(known.team)
+  const [also, setAlso] = useState(known.also)
   const [look, setLook] = useState({ avatar: known.avatar, color: known.color })
   const [busy, setBusy] = useState(false)
 
@@ -82,8 +89,7 @@ export function Door() {
         const session = await connect(there)
         if (!remembering.current) return
         if (!isAlone && session && wasInside() && (session.you.guest || (known.name && (!session.you.email || known.computer)))) {
-          const teams = session.config.teams ?? []
-          return enter(session, { ...known, team: teams.some((t) => t.id === known.team) ? known.team : '' })
+          return enter(session, { ...known, ...departments(session, known.team, known.also) })
         }
         came(session)
         if (!session) setThere(there)
@@ -191,12 +197,12 @@ export function Door() {
   }
 
   const teams = found.config.teams ?? []
-  const inTeam = teams.some((t) => t.id === team) ? team : ''
+  const mine = departments(found, team, also)
   const open = openTo(found.server)
   return (
     <form class="door" onSubmit={(e) => {
       e.preventDefault()
-      const who = { name: name.trim(), team: inTeam, computer: found.you.email ? computer.trim() : known.computer, ...look }
+      const who = { name: name.trim(), ...mine, computer: found.you.email ? computer.trim() : known.computer, ...look }
       saveProfile(who)
       enter(found, who)
     }}>
@@ -207,12 +213,20 @@ export function Door() {
         : <label>Your name<input name="name" required maxLength={40} value={name} onInput={(e) => setName(e.currentTarget.value)} autocomplete="name" /></label>}
       {found.you.email && <label>This computer<input name="computer" required maxLength={24} value={computer} onInput={(e) => setComputer(e.currentTarget.value)} />
         <small>Others see it when you are here with several.</small></label>}
-      <label>Your team
-        <select name="team" aria-label="Your team" value={inTeam} onChange={(e) => setTeam(e.currentTarget.value)}>
-          <option value="">No team</option>
+      {teams.length > 0 && <label>Your main department
+        <select name="team" aria-label="Your main department" value={mine.team} onChange={(e) => setTeam(e.currentTarget.value)}>
+          <option value="">None</option>
           {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
-      </label>
+        <small>Your desk is there.</small>
+      </label>}
+      {mine.team && teams.length > 1 && <fieldset class="also">
+        <legend>Also in</legend>
+        {teams.filter((t) => t.id !== mine.team).map((t) => (
+          <label key={t.id}><input type="checkbox" checked={mine.also.includes(t.id)}
+            onChange={(e) => setAlso(e.currentTarget.checked ? [...also, t.id] : also.filter((id) => id !== t.id))} />{t.name}</label>
+        ))}
+      </fieldset>}
       <LookPicker look={look} shown={looksOf([{ id: '', ...look }]).get('')!} picked={setLook} />
       <button class="gold">Walk in</button>
       <button type="button" class="plain" onClick={() => {

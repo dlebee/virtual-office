@@ -1,6 +1,8 @@
 package main
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -265,5 +267,26 @@ func TestTeamsNeedOnlyANameAndDesks(t *testing.T) {
 		if person.Desk != want {
 			t.Fatalf("got %q instead of %q", person.Desk, want)
 		}
+	}
+}
+
+func TestSomebodyIsInSeveralDepartments(t *testing.T) {
+	b, enter := testBuilding(t)
+	eva := b.come(&Person{ID: "eva", User: "eva", Name: "eva", Team: "red", Also: []string{"blue"}})
+	for _, channel := range []string{"area/red", "area/blue"} {
+		if !slices.Contains(b.channels(eva), channel) {
+			t.Errorf("no chat %s", channel)
+		}
+	}
+	b.giveDesk(eva)
+	if area, _, _ := strings.Cut(eva.Desk, "/"); area != "red" {
+		t.Fatalf("the desk should be in the main department, is %q", eva.Desk)
+	}
+	b.stand(eva, true)
+	ok(t, b.takeDesk(enter("ana"), "red/desk-1"))
+	ok(t, b.takeDesk(enter("ben"), "red/desk-2"))
+	b.giveDesk(eva)
+	if area, _, _ := strings.Cut(eva.Desk, "/"); area != "blue" {
+		t.Fatalf("red is full, so the desk should be in blue, is %q", eva.Desk)
 	}
 }

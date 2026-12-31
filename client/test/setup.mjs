@@ -100,9 +100,10 @@ export async function signIn(page, password = PASSWORD) {
   await page.getByRole('button', { name: 'Continue' }).click()
 }
 
-export async function enter(page, name, team = '') {
+export async function enter(page, name, team = '', ...also) {
   await page.getByLabel('Your name').fill(name)
-  await page.getByLabel('Your team').selectOption(team)
+  await page.getByLabel('Your main department').selectOption(team)
+  for (const name of also) await page.getByRole('checkbox', { name }).check()
   await page.getByRole('button', { name: 'Walk in' }).click()
   await page.getByRole('button', { name: 'Leave the office' }).waitFor()
 }

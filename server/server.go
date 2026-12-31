@@ -64,13 +64,14 @@ type request struct {
 	Place string `json:"place"`
 
 	// hello
-	Token    string `json:"token"` // the access token
-	Name     string `json:"name"`
-	Team     string `json:"team"`
-	Avatar   string `json:"avatar"`
-	Reaction string `json:"reaction"`
-	Color    string `json:"color"`
-	Computer string `json:"computer"` // what they call this one
+	Token    string   `json:"token"` // the access token
+	Name     string   `json:"name"`
+	Team     string   `json:"team"` // the main department
+	Also     []string `json:"also"` // more of them
+	Avatar   string   `json:"avatar"`
+	Reaction string   `json:"reaction"`
+	Color    string   `json:"color"`
+	Computer string   `json:"computer"` // what they call this one
 
 	Away     bool `json:"away"`
 	Standing bool `json:"standing"`
@@ -210,8 +211,17 @@ func (s *Server) join(l *link, hello request) error {
 	if hello.Avatar != "" && !validAvatar.MatchString(hello.Avatar) || !validColor.MatchString(hello.Color) {
 		return errNoAvatar
 	}
-	if hello.Team != "" && !slices.ContainsFunc(s.config.Teams, func(t Team) bool { return t.ID == hello.Team }) {
-		return errors.New("that team does not exist anymore")
+	also := []string{}
+	for _, team := range append([]string{hello.Team}, hello.Also...) {
+		if team == "" {
+			continue
+		}
+		if !slices.ContainsFunc(s.config.Teams, func(t Team) bool { return t.ID == team }) {
+			return errors.New("that department does not exist anymore")
+		}
+		if team != hello.Team && !slices.Contains(also, team) {
+			also = append(also, team)
+		}
 	}
 
 	s.mu.Lock()
@@ -220,7 +230,7 @@ func (s *Server) join(l *link, hello request) error {
 	if err != nil {
 		return err
 	}
-	person := &Person{ID: who.Subject, User: who.Subject, Name: name, Team: hello.Team}
+	person := &Person{ID: who.Subject, User: who.Subject, Name: name, Team: hello.Team, Also: also}
 	if guest != nil {
 		person.Name = guest.shown() // not what they say now
 	}

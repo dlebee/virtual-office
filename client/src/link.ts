@@ -17,7 +17,7 @@ type Request =
   | { type: 'posture'; standing: boolean }
   | { type: 'chat'; channel: string; body: string }
 
-export type Who = { name: string; team: string; avatar: string; color: string; computer: string }
+export type Who = { name: string; team: string; also: string[]; avatar: string; color: string; computer: string }
 
 type Handlers = {
   /** `user` is who we are, `id` is our character on this computer. */

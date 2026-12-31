@@ -52,7 +52,13 @@ export class Call {
     if (!isE2EESupported()) throw new Error('This browser cannot encrypt calls end to end, so the call was not started.')
     const keyProvider = new SharedKey(await callKey(this.options.session().login, info.room))
     this.worker = new CallWorker()
-    const room = new Room({ ...(await this.options.settings()), encryption: { keyProvider, worker: this.worker } })
+    const room = new Room({
+      ...(await this.options.settings()),
+      adaptiveStream: true, // get everybody's picture only as large as it shows here, and none that does not show
+      dynacast: true, // and do not send a size that nobody looks at
+      publishDefaults: { videoEncoding: { maxBitrate: 1_200_000, maxFramerate: 30 } }, // of the largest size; LiveKit would take 1.7 Mbit/s
+      encryption: { keyProvider, worker: this.worker },
+    })
     this.room = room
     for (const event of [
       RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected,
