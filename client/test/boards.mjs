@@ -54,6 +54,23 @@ await finish(async () => {
     const times = [-1, 0, 1].map(m => new Date(Date.now() + m * 60000).toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).replace(/\s/, ' '))
     await page.getByText(new RegExp(`^${name} (${times.join('|')})`)).waitFor()
   }
+  // The time here is there too, unless another clock has it already. Others are added by everybody for themselves.
+  const zones = () => page.locator('.extensions aside section b').allInnerTexts().then(all => all.map(text => text.replace(/ \d+:.*/, '')))
+  const city = await page.evaluate(() => {
+    const at = timeZone => new Date().toLocaleString('en-US', { timeZone })
+    const here = Intl.DateTimeFormat().resolvedOptions().timeZone
+    return ['America/Chicago', 'America/Los_Angeles'].some(z => at(z) === at(here)) ? [] : [here.split('/').at(-1).replaceAll('_', ' ')]
+  })
+  assert.deepEqual(await zones(), ['Central', 'Pacific', ...city])
+  await page.getByLabel('Add a time zone').selectOption('Asia/Tokyo')
+  await page.getByLabel('Add a time zone').selectOption('Asia/Kolkata').catch(() => page.getByLabel('Add a time zone').selectOption('Asia/Calcutta'))
+  await page.getByText(/^(Kolkata|Calcutta) \d/).waitFor()
+  await page.getByText(/^Tokyo \d/).waitFor()
+  assert.equal((await zones()).length, 4 + city.length)
+  await page.screenshot({ path: 'test/clocks.png' })
+  await page.getByRole('button', { name: /^Remove (Kolkata|Calcutta)$/ }).click()
+  await page.getByText(/^(Kolkata|Calcutta) \d/).waitFor({ state: 'detached' })
+  assert.match(await page.evaluate(() => JSON.stringify(localStorage)), /Asia\/Tokyo/)
   await click('Extensions')
   await page.getByText(/Office · Pocket Gecko/).click()
   await page.getByText('ETH $2,500.00', { exact: true }).waitFor()

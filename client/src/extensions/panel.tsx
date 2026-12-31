@@ -5,7 +5,7 @@ import { keyFor } from '../desktop'
 import type { Scene } from '../scene'
 import type { BoardConfig, Offset } from '../types'
 import { boardAt } from './board'
-import { type Clock, clocks, zoneIds } from './clock'
+import { allZones, cityOf, type Clock, clocks } from './clock'
 import { broker, example, ours, render, review, worldClock, type Package } from './host'
 import { changeColor, dollars, forget, lineColors, lines, type Move, moved, prices, search, signed, type Row } from './markets'
 
@@ -56,12 +56,15 @@ function Chart({ move, label }: { move: Move; label: string }) {
   </svg>
 }
 
-function Active({ board, scene, visible, save, move, remove, placing, draft }: {
-  board: Board; scene: Scene; placing: boolean; draft: boolean; visible: boolean; save: (board: Board) => void; move: () => void; remove: () => void
+function Active({ board, office, scene, visible, save, move, remove, placing, draft }: {
+  board: Board; office: string; scene: Scene; placing: boolean; draft: boolean; visible: boolean; save: (board: Board) => void; move: () => void; remove: () => void
 }) {
   const custom = board.pkg.api === 'board/1'
   const clock = board.pkg.api === 'clock/1'
   const [times, setTimes] = useState<Clock[]>([])
+  const zonesKey = keyFor('office.clocks.' + office)
+  const [mine, setMine] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(zonesKey) ?? '[]') } catch { return [] } })
+  const keep = (zones: string[]) => { localStorage.setItem(zonesKey, JSON.stringify(zones)); setMine(zones) }
   const [lines, setLines] = useState<string[]>(['Loading…'])
   const tokens = custom || clock ? board.tokens : [...board.tokens].sort()
   const items = JSON.stringify(tokens)
@@ -75,7 +78,7 @@ function Active({ board, scene, visible, save, move, remove, placing, draft }: {
       let timer = 0
       const tick = async () => {
         timer = window.setTimeout(tick, 60_050 - (Date.now() % 60_000)) // right after the next minute begins
-        const next = await clocks(board.pkg, board.tokens, controller.signal).catch((e) => { if (!controller.signal.aborted) console.warn('The clock board does not work:', e) })
+        const next = await clocks(board.pkg, board.tokens, mine, controller.signal).catch((e) => { if (!controller.signal.aborted) console.warn('The clock board does not work:', e) })
         if (next && !controller.signal.aborted) setTimes(next)
       }
       void tick()
@@ -100,7 +103,7 @@ function Active({ board, scene, visible, save, move, remove, placing, draft }: {
     void load()
     const timer = setInterval(load, custom ? 15 * 60_000 : 60_000)
     return () => { clearInterval(timer); controller.abort() }
-  }, [items, board.pkg, refresh, draft])
+  }, [items, mine, board.pkg, refresh, draft])
   useLayoutEffect(() => {
     const ordered = board.tokens.flatMap(id => rows.filter(row => row.id === id))
     const model = boardAt(board.id, board, board.pkg.name, ordered, custom ? lines : undefined, placing, clock ? times : undefined)
@@ -139,12 +142,23 @@ function Active({ board, scene, visible, save, move, remove, placing, draft }: {
           </>}
       </section>
     })}
-    {!board.shared && board.tokens.length < 4 && (clock ? zoneIds.filter(id => !board.tokens.includes(id)).map(id => <button key={id} onClick={() => save({ ...board, tokens: [...board.tokens, id] })}>+ {id}</button>) : custom ? <form onSubmit={e => {
+    {!board.shared && !clock && board.tokens.length < 4 && (custom ? <form onSubmit={e => {
       e.preventDefault()
       const value = String(new FormData(e.currentTarget).get('value'))
       if (!board.tokens.includes(value)) save({ ...board, tokens: [...board.tokens, value] })
       e.currentTarget.reset()
     }}><input name="value" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={100} aria-label="Board item" placeholder="Item ID" /><button>Add item</button></form> : <Tokens board={board} save={save} />)}
+    {clock && <>
+      {times.filter(t => t.local || mine.includes(t.id)).map(t => <section key={t.id}>
+        <div><b>{t.name} {t.time}</b>{!t.local && <span><IconButton small icon={X} label={'Remove ' + t.name} onClick={() => keep(mine.filter(z => z !== t.id))} /></span>}</div>
+        <small>{t.day}</small>
+      </section>)}
+      {mine.length < 4 && <select aria-label="Add a time zone" value="" onChange={e => { const zone = e.currentTarget.value; e.currentTarget.value = ''; if (zone) keep([...mine, zone]) }}>
+        <option value="">+ Add a time zone for yourself</option>
+        {allZones.map(([part, zones]) => <optgroup key={part} label={part}>{zones.filter(z => !mine.includes(z)).map(z => <option key={z} value={z}>{cityOf(z)}</option>)}</optgroup>)}
+      </select>}
+      <small>Only you see the ones that you add. Your own time is there by itself, if no other clock shows it.</small>
+    </>}
     <small>{!custom && !clock && 'The percentages are of the exchange. DEX says how far the pool is from it.'} {asOf && 'Checked ' + asOf}</small>
     {!clock && <Permissions pkg={board.pkg} />}
     <div>{!clock && <button onClick={() => { forget(); setRefresh(refresh + 1) }}>Refresh</button>}
@@ -247,12 +261,12 @@ export function Extensions({ scene, office, shared, selected, open }: Props) {
           <button class="gold" disabled={busy} onClick={() => preview(example)}>🦎 Add Pocket Gecko</button>
           <small>Prices on an exchange and on a DEX in one chart, over 24 hours and 7 days. Pick up to four tokens.</small>
           <button class="gold" disabled={busy} onClick={() => preview(worldClock)}>🕐 Add World Clock</button>
-          <small>The time in up to four time zones of North America, and UTC.</small>
+          <small>The time in Central, Pacific, where you are, and where you like.</small>
           <input aria-label="GitHub source" value={source} placeholder="owner/repo@tag" onInput={e => setSource(e.currentTarget.value)} />
           <button disabled={busy || !source.trim()} onClick={() => preview(source.trim())}>Review from GitHub</button>
           <small>Reviewing a GitHub board downloads office.json and plugin.wasm from raw.githubusercontent.com.</small>
         </>)}
-      {(draft ? [...boards, draft] : boards).map(board => <Active placing={moving?.id === board.id} draft={board === draft} key={board.id} board={board} scene={scene} visible={!moving && selected === board.id} save={save}
+      {(draft ? [...boards, draft] : boards).map(board => <Active placing={moving?.id === board.id} draft={board === draft} key={board.id} board={board} office={office} scene={scene} visible={!moving && selected === board.id} save={save}
         move={() => setMoving(board)} remove={() => turnOff(board)} />)}
     </aside>
   </div>

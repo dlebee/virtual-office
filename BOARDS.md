@@ -15,7 +15,8 @@ boards:
 ```
 
 `world-clock` comes with the app too and asks nothing from the internet. It knows `eastern`, `central`, `mountain`, `pacific` and
-`utc`, with summer time.
+`utc`, with summer time. Everybody can add up to four time zones of the whole world for themselves, and sees their own time if no
+other clock shows it.
 
 The server advertises up to four boards. Pocket Gecko, which comes with the app, is there at once; people can disable it. Boards from GitHub run code of others, so each person chooses **Review office board** and approves or skips it.
 They can disable it locally. The source, location and one to four item IDs come from the office.
