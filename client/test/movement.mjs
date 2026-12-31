@@ -89,6 +89,34 @@ await finish(async () => {
   await until(me, 'it wears off', () => window.office.scene.boost < 1.01)
   await Promise.all([moves(me, 'Idle'), moves(ben, 'Idle')])
 
+  // Over a row of desks: a wall for who walks, but not for who jumps. Who stops on a desk stands on it.
+  const row = await me.evaluate(() => {
+    const { scene, me, plan, state } = window.office
+    const free = (x, z) => ![...scene.robots.values()].some((r) => Math.hypot(r.root.position.x - x, r.root.position.z - z) < 4)
+    const desk = plan.desks.find((d) => !state.value.desks[d.id] && free(d.x, d.z))
+    window.toDesk = (away) => { scene.robots.get(me.value).root.position.set(desk.x, 0, desk.z + away) }
+    window.toDesk(1.1)
+    return { x: desk.x, z: desk.z }
+  })
+  await me.keyboard.press('KeyW', { delay: 300 })
+  assert.ok((await place(me)).z > row.z + 0.7, 'Me walked through a desk')
+  await me.evaluate(() => window.toDesk(1.1))
+  await me.keyboard.press('Space')
+  await me.keyboard.down('KeyW')
+  await until(me, 'Me is over the desk', (z) => window.office.scene.robots.get(window.office.me.value).root.position.z < z - 0.9, row.z)
+  await me.keyboard.up('KeyW')
+  await me.evaluate(() => window.toDesk(1.1))
+  await until(me, 'Me landed', () => { const r = window.office.scene.robots.get(window.office.me.value); return performance.now() > r.actsUntil })
+  await me.keyboard.press('Space')
+  await me.evaluate(() => window.toDesk(0))
+  for (const page of [me]) await until(page, 'Me stands on the desk', () => {
+    const r = window.office.scene.robots.get(window.office.me.value)
+    return performance.now() > r.actsUntil && r.root.children[0].position.y > 0.6
+  })
+  await me.screenshot({ path: 'test/on-a-desk.png' })
+  await me.evaluate(() => window.toDesk(1.1))
+  await until(me, 'Me is down again', () => window.office.scene.robots.get(window.office.me.value).root.children[0].position.y < 0.01)
+
   // At a desk people sit, until they want to stand.
   const desk = 'engineering/desk-1'
   await goTo(me, desk)

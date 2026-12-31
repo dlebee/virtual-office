@@ -1,12 +1,13 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { Offset } from '../types'
+import type { Clock } from './clock'
 import { changeColor, dollars, lineColors, lines, moved, signed, type Row } from './markets'
 
-export function boardAt(id: string, position: Offset, name: string, rows: Row[], texts?: string[], preview = false) {
+export function boardAt(id: string, position: Offset, name: string, rows: Row[], texts?: string[], preview = false, clocks?: Clock[]) {
   const canvas = document.createElement('canvas')
   canvas.width = 960
-  canvas.height = 198 + Math.max(texts?.length ?? rows.length, 1) * 192
+  canvas.height = clocks ? 100 + Math.max(clocks.length, 1) * 230 : 198 + Math.max(texts?.length ?? rows.length, 1) * 192
   const c = canvas.getContext('2d')!
   const ink = '#193b39'
   const mint = '#b9edc9'
@@ -19,8 +20,36 @@ export function boardAt(id: string, position: Offset, name: string, rows: Row[],
   c.fillRect(0, 0, canvas.width, canvas.height)
   c.fillStyle = mint
   c.fillRect(0, 0, 960, 100)
-  label('🦎  ' + name, 28, 68, 54, ink, 660)
-  if (texts) {
+  label((clocks ? '🕐  ' : '🦎  ') + name, 28, 68, 54, ink, 660)
+  if (clocks) {
+    clocks.forEach((clock, i) => {
+      const y = 100 + i * 230
+      c.fillStyle = i % 2 ? '#fff7e2' : '#eff3de'
+      c.fillRect(0, y, 960, 230)
+      const hand = (turn: number, long: number, wide: number) => {
+        c.lineWidth = wide
+        c.beginPath()
+        c.moveTo(132, y + 115)
+        c.lineTo(132 + Math.sin(turn * Math.PI * 2) * long, y + 115 - Math.cos(turn * Math.PI * 2) * long)
+        c.stroke()
+      }
+      c.strokeStyle = ink
+      c.lineCap = 'round'
+      c.lineWidth = 9
+      c.fillStyle = '#ffffff'
+      c.beginPath()
+      c.arc(132, y + 115, 88, 0, Math.PI * 2)
+      c.fill()
+      c.stroke()
+      if (clock.minute !== undefined) {
+        hand(clock.minute / 720, 44, 13)
+        hand(clock.minute / 60, 66, 8)
+      }
+      label(clock.name, 268, y + 104, 62, ink, 270)
+      label(clock.day, 268, y + 158, 32, '#687768', 280)
+      label(clock.time, 566, y + 146, 88, ink, 366)
+    })
+  } else if (texts) {
     texts.forEach((text, i) => label(text, 38, 210 + i * 192, 70, ink, 880))
   } else {
     for (const [text, x, color] of [['Exchange', 610, lineColors.cex], ['DEX', 842, lineColors.dex]] as const) {

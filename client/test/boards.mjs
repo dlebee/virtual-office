@@ -7,7 +7,7 @@ import { enter, finish, folder, launch, open, signIn, startOffice } from './setu
 await finish(async () => {
   const config = join(folder, 'boards.yaml')
   for (const name of ['gluwa.glb', 'creditcoin.glb']) copyFileSync('../deploy/gluwa/' + name, join(folder, name))
-  writeFileSync(config, readFileSync('../server/office.yaml', 'utf8') + '\ncenterpiece: { models: [gluwa.glb, creditcoin.glb], hologram: true }\nboards:\n  - { source: pocket-gecko, tokens: [spacecoin-2, creditcoin-2, ethereum, bitcoin], place: square-nw }\n')
+  writeFileSync(config, readFileSync('../server/office.yaml', 'utf8') + '\ncenterpiece: { models: [gluwa.glb, creditcoin.glb], hologram: true }\nboards:\n  - { source: pocket-gecko, tokens: [spacecoin-2, creditcoin-2, ethereum, bitcoin], place: square-nw }\n  - { source: world-clock, tokens: [central, pacific], place: square-ne }\n')
   const page = await open(await launch(), await startOffice(8200, { env: { OFFICE_CONFIG: config } }))
   page.setDefaultTimeout(7500)
   const calls = []
@@ -46,7 +46,14 @@ await finish(async () => {
   await enter(page, 'Ana')
   const click = name => page.getByRole('button', { name, exact: true }).click()
   // The board of the office is there without doing anything, stays away when somebody turned it off, and can come back.
-  await page.waitForFunction(() => window.office.scene.boards.size === 1)
+  await page.waitForFunction(() => window.office.scene.boards.size === 2)
+  await click('Extensions')
+  // The clock says what the browser says. A minute may begin in between.
+  await page.getByText(/Office · World Clock/).click()
+  for (const [name, timeZone] of [['Central', 'America/Chicago'], ['Pacific', 'America/Los_Angeles']]) {
+    const times = [-1, 0, 1].map(m => new Date(Date.now() + m * 60000).toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).replace(/\s/, ' '))
+    await page.getByText(new RegExp(`^${name} (${times.join('|')})`)).waitFor()
+  }
   await click('Extensions')
   await page.getByText(/Office · Pocket Gecko/).click()
   await page.getByText('ETH $2,500.00', { exact: true }).waitFor()
@@ -56,7 +63,7 @@ await finish(async () => {
   await page.getByText(/Review office board/).waitFor()
   assert.match(await page.evaluate(() => JSON.stringify(localStorage)), /\.off/)
   await page.reload(); await enter(page, 'Ana')
-  await page.waitForTimeout(500); assert.equal(await page.evaluate(() => window.office.scene.boards.size), 0)
+  await page.waitForTimeout(500); assert.equal(await page.evaluate(() => window.office.scene.boards.size), 1)
   calls.length = 0
   await click('Extensions')
   await page.getByText(/Review office board/).click()

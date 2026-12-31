@@ -138,8 +138,8 @@ func (c *Config) check() error {
 	places := map[string]bool{}
 	source := regexp.MustCompile(`^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+$`)
 	for i, board := range c.Boards {
-		if board.Source != "pocket-gecko" && (!source.MatchString(board.Source) || strings.Contains(board.Source, "..") || len(board.Source) > 180) {
-			bad("boards[%d]: use pocket-gecko or owner/repo@tag", i)
+		if board.Source != "pocket-gecko" && board.Source != "world-clock" && (!source.MatchString(board.Source) || strings.Contains(board.Source, "..") || len(board.Source) > 180) {
+			bad("boards[%d]: use pocket-gecko, world-clock or owner/repo@tag", i)
 		}
 		switch board.Place {
 		case "square-nw", "square-ne", "square-sw", "square-se":
@@ -156,7 +156,7 @@ func (c *Config) check() error {
 		tokens := map[string]bool{}
 		for _, token := range board.Tokens {
 			if !validID.MatchString(token) || tokens[token] || len(token) > 100 {
-				bad("boards[%d]: invalid or duplicate CoinGecko ID", i)
+				bad("boards[%d]: invalid or duplicate item ID", i)
 			}
 			tokens[token] = true
 		}

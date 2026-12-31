@@ -228,7 +228,7 @@ const half = Math.PI / 2
 const alongWall = ({ x, z, w, d }: Rect): Round[] => {
   const long = Math.max(w, d) - 0.2
   const n = Math.ceil(long / 0.6)
-  return Array.from({ length: n + 1 }, (_, i) => ({ x: w > d ? x + (i / n - 0.5) * long : x, z: w > d ? z : z + (i / n - 0.5) * long, r: 0.12 }))
+  return Array.from({ length: n + 1 }, (_, i) => ({ x: w > d ? x + (i / n - 0.5) * long : x, z: w > d ? z : z + (i / n - 0.5) * long, r: 0.12, top: 0.98 }))
 }
 const ROOMS = ['#d9604c', '#3f9a93', '#e0a93b', '#5b7fc0', '#c9783a', '#8a6bb0']
 
@@ -557,7 +557,7 @@ function thingsOf(plan: Plan) {
   let tiles = things.get(plan)
   if (!tiles) {
     things.set(plan, tiles = new Map())
-    const stools = plan.spots.filter((s) => s.look === 'stools').map(({ x, z }) => ({ x, z, r: 0.42 }))
+    const stools = plan.spots.filter((s) => s.look === 'stools').map(({ x, z }) => ({ x, z, r: 0.42, top: 0.75 }))
     for (const o of [...plan.desks, ...stools, ...plan.solid]) {
       const reach = ('r' in o ? o.r : 1) + BODY
       for (let i = Math.floor((o.x - reach) / TILE); i <= Math.floor((o.x + reach) / TILE); i++) {
@@ -572,11 +572,18 @@ function thingsOf(plan: Plan) {
 }
 
 /** Whether there is room to stand: on the ground, and not in the furniture. */
-export function isFree(plan: Plan, { x, z }: Offset): boolean {
+export function isFree(plan: Plan, { x, z }: Offset, jumping = false): boolean {
   const [ground] = plan.areas
   return Math.abs(x - ground.x) < ground.w / 2 - BODY && Math.abs(z - ground.z) < ground.d / 2 - BODY
-    && !(thingsOf(plan).get(tileOf(x, z)) ?? []).some((o) => ('r' in o ? (x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + BODY) ** 2 : Math.abs(x - o.x) < 1 + BODY && Math.abs(z - o.z) < 0.4 + BODY))
+    && !(thingsOf(plan).get(tileOf(x, z)) ?? []).some((o) => !(jumping && isLow(o)) && reaches(o, x, z, BODY))
 }
+
+const isLow = (o: Round | Desk) => !('r' in o) || !!o.top
+const reaches = (o: Round | Desk, x: number, z: number, near: number) =>
+  ('r' in o ? (x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + near) ** 2 : Math.abs(x - o.x) < 1 + near && Math.abs(z - o.z) < 0.4 + near)
+
+/** The low things that are under somebody, or this close to them. */
+export const lowAt = (plan: Plan, { x, z }: Offset, near = 0.1) => (thingsOf(plan).get(tileOf(x, z)) ?? []).filter((o) => isLow(o) && reaches(o, x, z, near))
 
 /** Where to sit down, on a sofa or a bench, for who stands this close to it. */
 export function seatNear(plan: Plan, { x, z }: Offset, near: number): Seat | undefined {

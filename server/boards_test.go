@@ -35,9 +35,11 @@ func TestOfficeBoards(t *testing.T) {
 			t.Errorf("accepted %q", source)
 		}
 	}
-	c.Boards[0].Source = "org/repo@v1"
-	if err = c.check(); err != nil {
-		t.Fatal(err)
+	for _, source := range []string{"world-clock", "org/repo@v1"} {
+		c.Boards[0].Source = source
+		if err = c.check(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	c.Boards[0].Tokens = []string{"abc", "abc"}
 	if c.check() == nil {

@@ -5,7 +5,8 @@ import { keyFor } from '../desktop'
 import type { Scene } from '../scene'
 import type { BoardConfig, Offset } from '../types'
 import { boardAt } from './board'
-import { broker, builtIn, example, render, review, type Package } from './host'
+import { type Clock, clocks, zoneIds } from './clock'
+import { broker, example, ours, render, review, worldClock, type Package } from './host'
 import { changeColor, dollars, forget, lineColors, lines, type Move, moved, prices, search, signed, type Row } from './markets'
 
 type Shared = BoardConfig & Offset
@@ -59,8 +60,10 @@ function Active({ board, scene, visible, save, move, remove, placing, draft }: {
   board: Board; scene: Scene; placing: boolean; draft: boolean; visible: boolean; save: (board: Board) => void; move: () => void; remove: () => void
 }) {
   const custom = board.pkg.api === 'board/1'
+  const clock = board.pkg.api === 'clock/1'
+  const [times, setTimes] = useState<Clock[]>([])
   const [lines, setLines] = useState<string[]>(['Loading…'])
-  const tokens = custom ? board.tokens : [...board.tokens].sort()
+  const tokens = custom || clock ? board.tokens : [...board.tokens].sort()
   const items = JSON.stringify(tokens)
   const [rows, setRows] = useState<Row[]>([])
   const [refresh, setRefresh] = useState(0)
@@ -68,6 +71,16 @@ function Active({ board, scene, visible, save, move, remove, placing, draft }: {
   useEffect(() => {
     const controller = new AbortController()
     if (draft) return
+    if (clock) {
+      let timer = 0
+      const tick = async () => {
+        timer = window.setTimeout(tick, 60_050 - (Date.now() % 60_000)) // right after the next minute begins
+        const next = await clocks(board.pkg, board.tokens, controller.signal).catch((e) => { if (!controller.signal.aborted) console.warn('The clock board does not work:', e) })
+        if (next && !controller.signal.aborted) setTimes(next)
+      }
+      void tick()
+      return () => { clearTimeout(timer); controller.abort() }
+    }
     const load = async () => {
       if (custom) {
         try {
@@ -90,10 +103,10 @@ function Active({ board, scene, visible, save, move, remove, placing, draft }: {
   }, [items, board.pkg, refresh, draft])
   useLayoutEffect(() => {
     const ordered = board.tokens.flatMap(id => rows.filter(row => row.id === id))
-    const model = boardAt(board.id, board, board.pkg.name, ordered, custom ? lines : undefined, placing)
+    const model = boardAt(board.id, board, board.pkg.name, ordered, custom ? lines : undefined, placing, clock ? times : undefined)
     if (draft) model.visible = false
     return scene.addBoard(model, placing ? (p: Offset) => save({ ...board, ...p }) : undefined)
-  }, [scene, board, rows, lines, custom, placing, draft])
+  }, [scene, board, rows, lines, times, custom, placing, draft])
   function shift(index: number, by: number) {
     const tokens = [...board.tokens]
     const [id] = tokens.splice(index, 1)
@@ -102,18 +115,19 @@ function Active({ board, scene, visible, save, move, remove, placing, draft }: {
   }
   if (!visible) return null
   return <>
-    <b>🦎 {board.pkg.name}</b>
+    <b>{clock ? '🕐' : '🦎'} {board.pkg.name}</b>
     <small>{board.shared ? 'Managed by this office' : 'Only on this device'} · {board.source} · ({board.x.toFixed(1)}, {board.z.toFixed(1)})</small>
     {custom && <section>{lines.map((line, i) => <p key={i}>{line}</p>)}</section>}
     {board.tokens.map((id, index) => {
       const row = rows.find(r => r.id === id)
+      const there = times.find(t => t.id === id)
       return <section key={id}>
-        <div><b>{row?.symbol ?? id} {row && dollars(row.price)}</b>
+        <div><b>{there?.name ?? row?.symbol ?? id} {there?.time} {row && dollars(row.price)}</b>
           {!board.shared && <span>
             {index > 0 && <IconButton small icon={ArrowUp} label={'Move ' + id + ' up'} onClick={() => shift(index, -1)} />}
             {index < board.tokens.length - 1 && <IconButton small icon={ArrowDown} label={'Move ' + id + ' down'} onClick={() => shift(index, 1)} />}
             <IconButton small icon={X} label={'Remove ' + id} onClick={() => save({ ...board, tokens: board.tokens.filter(t => t !== id) })} /></span>}</div>
-        {custom ? null : !row ? 'Loading…' : row.error ? <small>{row.error}</small> :
+        {clock ? <small>{there?.day}</small> : custom ? null : !row ? 'Loading…' : row.error ? <small>{row.error}</small> :
           <>
             <div class="moves">{([['24h', row.day], ['7d', row.week]] as const).map(([period, move]) => <figure key={period}>
               <figcaption>{period} <b style={{ color: changeColor(move?.change) }}>{moved(move?.change)}</b></figcaption>
@@ -125,15 +139,15 @@ function Active({ board, scene, visible, save, move, remove, placing, draft }: {
           </>}
       </section>
     })}
-    {!board.shared && board.tokens.length < 4 && (custom ? <form onSubmit={e => {
+    {!board.shared && board.tokens.length < 4 && (clock ? zoneIds.filter(id => !board.tokens.includes(id)).map(id => <button key={id} onClick={() => save({ ...board, tokens: [...board.tokens, id] })}>+ {id}</button>) : custom ? <form onSubmit={e => {
       e.preventDefault()
       const value = String(new FormData(e.currentTarget).get('value'))
       if (!board.tokens.includes(value)) save({ ...board, tokens: [...board.tokens, value] })
       e.currentTarget.reset()
     }}><input name="value" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={100} aria-label="Board item" placeholder="Item ID" /><button>Add item</button></form> : <Tokens board={board} save={save} />)}
-    <small>{!custom && 'The percentages are of the exchange. DEX says how far the pool is from it.'} {asOf && 'Checked ' + asOf}</small>
-    <Permissions pkg={board.pkg} />
-    <div><button onClick={() => { forget(); setRefresh(refresh + 1) }}>Refresh</button>
+    <small>{!custom && !clock && 'The percentages are of the exchange. DEX says how far the pool is from it.'} {asOf && 'Checked ' + asOf}</small>
+    {!clock && <Permissions pkg={board.pkg} />}
+    <div>{!clock && <button onClick={() => { forget(); setRefresh(refresh + 1) }}>Refresh</button>}
       {!board.shared && <button onClick={move}>Move</button>}
       <button onClick={remove}>{board.shared ? 'Disable' : 'Uninstall'}</button></div>
   </>
@@ -145,7 +159,7 @@ export function Extensions({ scene, office, shared, selected, open }: Props) {
     try {
       const saved: Board[] = JSON.parse(localStorage.getItem(key) ?? '[]')
       return saved.flatMap(old => {
-        const b = old.source === example ? { ...old, pkg: { ...old.pkg, ...builtIn } } : old // it is as new as the app
+        const b = ours[old.source] ? { ...old, pkg: { ...old.pkg, ...ours[old.source] } } : old // it is as new as the app
         if (!b.shared) return [b]
         const config = shared.find(c => sharedId(c) === b.id)
         return config ? [{ ...b, ...config }] : []
@@ -159,14 +173,13 @@ export function Extensions({ scene, office, shared, selected, open }: Props) {
   const [busy, setBusy] = useState(false)
   const [controller] = useState(() => new AbortController())
   useEffect(() => () => controller.abort(), [controller])
-  // The board that comes with the app is no code of others, so it is simply there when the office has one. Who does not
-  // want it can turn it off, and that stays.
+  // The boards that come with the app are no code of others, so they are simply there when the office has them. Who does not
+  // want one can turn it off, and that stays.
   useEffect(() => {
     const off: string[] = JSON.parse(localStorage.getItem(key + '.off') ?? '[]')
-    const wanted = shared.filter((c) => c.source === example && !off.includes(sharedId(c)) && !boards.some((b) => b.id === sharedId(c)))
-    if (!wanted.length) return
-    review(example, controller.signal).then((pkg) => {
-      setBoards((now) => [...now, ...wanted.filter((c) => !now.some((b) => b.id === sharedId(c))).map((c) => ({ ...c, id: sharedId(c), pkg, shared: true }))])
+    const wanted = shared.filter((c) => ours[c.source] && !off.includes(sharedId(c)) && !boards.some((b) => b.id === sharedId(c)))
+    for (const source of new Set(wanted.map((c) => c.source))) review(source, controller.signal).then((pkg) => {
+      setBoards((now) => [...now, ...wanted.filter((c) => c.source === source && !now.some((b) => b.id === sharedId(c))).map((c) => ({ ...c, id: sharedId(c), pkg, shared: true }))])
     }, (e) => { if (!controller.signal.aborted) console.warn('The board of this office does not work:', e) })
   }, [])
   function turnOff(board: Board) {
@@ -208,7 +221,7 @@ export function Extensions({ scene, office, shared, selected, open }: Props) {
       localStorage.setItem(key + '.off', JSON.stringify(off.filter((id) => id !== sharedId(config))))
       return save({ ...config, id: sharedId(config), pkg, shared: true })
     }
-    setMoving({ id: crypto.randomUUID(), source: pkg.source, pkg, x: 0, z: 0, tokens: [] })
+    setMoving({ id: crypto.randomUUID(), source: pkg.source, pkg, x: 0, z: 0, tokens: pkg.source === worldClock ? ['central', 'pacific'] : [] })
     setCandidate(undefined)
   }
   const close = () => { setMoving(undefined); setCandidate(undefined); setError(''); open('') }
@@ -221,7 +234,7 @@ export function Extensions({ scene, office, shared, selected, open }: Props) {
       {moving ? <p>Move the pointer to preview {moving.pkg.name}. Click to place or press Esc to cancel.</p>
         : list && (candidate ? <>
           <b>{candidate.pkg.name} · {candidate.pkg.source}</b>
-          <small>Allow requests directly from this device? {candidate.pkg.api === 'board/1' ? 'The plugin can send configured token IDs to the listed URLs.' : 'Searches, token IDs and market pairs go to the listed URLs.'} {candidate.pkg.api === 'board/1' ? 'Refreshes every 15 minutes' : 'Refreshes every minute'} while in the office.</small>
+          {candidate.pkg.source === worldClock ? <small>It shows the time and asks nothing from the internet.</small> : <small>Allow requests directly from this device? {candidate.pkg.api === 'board/1' ? 'The plugin can send configured token IDs to the listed URLs.' : 'Searches, token IDs and market pairs go to the listed URLs.'} {candidate.pkg.api === 'board/1' ? 'Refreshes every 15 minutes' : 'Refreshes every minute'} while in the office.</small>}
           {candidate.pkg.requests.map(p => <code key={p}>{p}</code>)}
           <small>SHA-256 {candidate.pkg.sha256}</small>
           <button class="gold" onClick={approve}>{candidate.config ? 'Approve and enable' : 'Approve and place'}</button>
@@ -233,6 +246,8 @@ export function Extensions({ scene, office, shared, selected, open }: Props) {
           <b>Personal boards</b>
           <button class="gold" disabled={busy} onClick={() => preview(example)}>🦎 Add Pocket Gecko</button>
           <small>Prices on an exchange and on a DEX in one chart, over 24 hours and 7 days. Pick up to four tokens.</small>
+          <button class="gold" disabled={busy} onClick={() => preview(worldClock)}>🕐 Add World Clock</button>
+          <small>The time in up to four time zones of North America, and UTC.</small>
           <input aria-label="GitHub source" value={source} placeholder="owner/repo@tag" onInput={e => setSource(e.currentTarget.value)} />
           <button disabled={busy || !source.trim()} onClick={() => preview(source.trim())}>Review from GitHub</button>
           <small>Reviewing a GitHub board downloads office.json and plugin.wasm from raw.githubusercontent.com.</small>

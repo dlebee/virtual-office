@@ -2,7 +2,8 @@
 import type { Offset } from './types'
 
 export type Rect = { x: number; z: number; w: number; d: number }
-export type Round = { x: number; z: number; r: number }
+/** Something in the way. With a `top` it is so low that people jump over it, or onto it. */
+export type Round = { x: number; z: number; r: number; top?: number }
 export type Path = { points: Offset[]; w: number }
 export type Prop = { kind: string; x: number; z: number; y?: number; turn: number; size: number; color?: string }
 export type Seat = { x: number; z: number; facing: number }
@@ -10,22 +11,22 @@ const LEAVES = ['#7f9f4a', '#94b353', '#5f8a45', '#4c7a4a', '#a9bf5e', '#e0a93b'
 const BLOSSOMS = ['#e39a86', '#a08ab8', '#7fb8dc', '#e3a835']
 
 // What people bump into, and where they sit, from the middle of a thing that looks along +z.
-type Shape = { solid?: [x: number, z: number, r: number][]; seats?: [x: number, z: number, facing: number][] }
+type Shape = { top?: number; solid?: [x: number, z: number, r: number][]; seats?: [x: number, z: number, facing: number][] }
 const half = Math.PI / 2
 const SHAPES: Record<string, Shape> = {
-  tree: { solid: [[0, 0, 0.35]] }, birch: { solid: [[0, 0, 0.3]] }, bush: { solid: [[0, 0, 0.55]] },
-  plant: { solid: [[0, 0, 0.35]] },
+  tree: { solid: [[0, 0, 0.35]] }, birch: { solid: [[0, 0, 0.3]] }, bush: { top: 0.65, solid: [[0, 0, 0.55]] },
+  plant: { top: 0.6, solid: [[0, 0, 0.35]] },
 
   shelf: { solid: [[-0.6, 0, 0.3], [0, 0, 0.3], [0.6, 0, 0.3]] },
-  'couch-seat': { solid: [[0, 0, 0.5]] }, 'couch-corner': { solid: [[0, 0, 0.55]] }, 'couch-table': { solid: [[-0.4, 0, 0.42], [0.4, 0, 0.42]] },
-  'round-table': { solid: [[0, 0, 1.15]] },
+  'couch-seat': { top: 0.5, solid: [[0, 0, 0.5]] }, 'couch-corner': { top: 0.5, solid: [[0, 0, 0.55]] }, 'couch-table': { top: 0.48, solid: [[-0.4, 0, 0.42], [0.4, 0, 0.42]] },
+  'round-table': { top: 0.42, solid: [[0, 0, 1.15]] },
   fountain: { solid: [[0, 0, 2.8]], seats: Array.from({ length: 8 }, (_, i) => [Math.sin(i * half * 0.5) * 2.36, Math.cos(i * half * 0.5) * 2.36, i * half * 0.5]) },
 }
 
 /** Something of a thing, wherever that was put. */
 const placeOf = ({ x, z, turn, size }: Prop, dx: number, dz: number) =>
   ({ x: x + (dx * Math.cos(turn) + dz * Math.sin(turn)) * size, z: z + (dz * Math.cos(turn) - dx * Math.sin(turn)) * size })
-export const solidOf = (props: Prop[]): Round[] => props.flatMap((p) => (SHAPES[p.kind]?.solid ?? []).map(([x, z, r]) => ({ ...placeOf(p, x, z), r: r * p.size })))
+export const solidOf = (props: Prop[]): Round[] => props.flatMap((p) => (SHAPES[p.kind]?.solid ?? []).map(([x, z, r]) => ({ ...placeOf(p, x, z), r: r * p.size, top: SHAPES[p.kind].top && SHAPES[p.kind].top! * p.size })))
 export const seatsOf = (props: Prop[]): Seat[] => props.flatMap((p) => (SHAPES[p.kind]?.seats ?? []).map(([x, z, facing]) => ({ ...placeOf(p, x, z), facing: facing + p.turn })))
 
 const put = (kind: string, x: number, z: number, turn = 0, color?: string, size = 1): Prop => ({ kind, x, z, turn, size, color })

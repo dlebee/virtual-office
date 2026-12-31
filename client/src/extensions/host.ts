@@ -1,11 +1,15 @@
 import workerSource from './worker.js?raw'
 import builtIn from './office.json'
 import bundled from './plugin.wasm?url'
+import clock from './clock.json'
+import clockModule from './clock.wasm?url'
 
 export type Package = typeof builtIn & { source: string; bytes: string }
 export const github = /^(?!.*\.\.)[\w-]+\/[\w.-]+@[\w.-]+$/
 export const example = 'pocket-gecko'
-export { builtIn }
+export const worldClock = 'world-clock'
+/** The boards that come with the app. */
+export const ours: Record<string, Omit<Package, 'source' | 'bytes'>> = { [example]: builtIn, [worldClock]: clock }
 
 async function download(url: string, limit: number, signal: AbortSignal) {
   const response = await fetch(url, {
@@ -52,15 +56,15 @@ export function broker(approved: Package, signal: AbortSignal) {
 }
 
 export async function review(source: string, signal: AbortSignal): Promise<Package> {
-  if (source !== example && (!github.test(source) || source.length > 180)) throw Error('Use owner/repo@tag.')
+  if (!ours[source] && (!github.test(source) || source.length > 180)) throw Error('Use owner/repo@tag.')
   const root = 'https://raw.githubusercontent.com/' + source.replace('@', '/') + '/'
-  const manifest = source === example ? builtIn : json(await download(root + 'office.json', 4096, signal))
+  const manifest = ours[source] ?? json(await download(root + 'office.json', 4096, signal))
   const market = manifest.api === builtIn.api
-  if ((!market && manifest.api !== 'board/1') || typeof manifest.name !== 'string' || !/^[\w .-]{1,32}$/.test(manifest.name)
+  if ((!market && !ours[source] && manifest.api !== 'board/1') || typeof manifest.name !== 'string' || !/^[\w .-]{1,32}$/.test(manifest.name)
     || !Array.isArray(manifest.requests) || manifest.requests.length > 10 || !manifest.requests.every((p: string) => market ? builtIn.requests.includes(p) : allowedPattern(p))) {
     throw Error('Unsupported board or request pattern.')
   }
-  const data = await download(source === example ? bundled : root + 'plugin.wasm', 32768, signal)
+  const data = await download(source === example ? bundled : source === worldClock ? clockModule : root + 'plugin.wasm', 32768, signal)
   const bytes = btoa(String.fromCharCode(...new Uint8Array(data)))
   const pkg = { ...manifest, source, bytes }
   await run(pkg, { check: true }, signal)

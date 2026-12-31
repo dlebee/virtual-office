@@ -29,7 +29,7 @@ self.onmessage = async ({ data: { data, api, check, method, input, pairs } }) =>
     }
     if (imports.length) throw Error()
     const instance = await WebAssembly.instantiate(module, {})
-    const change = instance.exports.change
+    const change = instance.exports[api === 'clock/1' ? 'minute' : 'change']
     if (typeof change !== 'function') throw Error()
     if (check) return self.postMessage(true)
     const values = pairs.map(([now, then]) => change(now, then))

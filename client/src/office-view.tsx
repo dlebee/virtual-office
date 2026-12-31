@@ -1,11 +1,11 @@
-import { PersonStanding, Armchair, ArrowLeftRight, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
+import { PersonStanding, Armchair, ArrowLeftRight, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronDown, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { looksOf } from './avatars'
 import { Badge, badgePicture } from './badge'
 import { directChannel, show, shown, unread, unreadCount } from './chat'
 import { ChatPanel } from './chat-panel'
 import { DeviceMenu, IconButton, Popup } from './controls'
-import { DepartmentPicker } from './departments'
+import { DepartmentList } from './departments'
 import { onScreen, sideBySide } from './desktop'
 import type { Kind } from './devices'
 import { profile, saveProfile } from './door'
@@ -110,27 +110,23 @@ function People({ config, plan, looks, change, choose, belong }: { config: Confi
         const spot = plan.spots.find((s) => s.id === p.spot)
         const where = spot ? spotName(spot) : areaName(config, p.area)
         const count = unread.value[directChannel(myself.value, p.user)]
-        const teams = (config.teams ?? []).filter((t) => t.id === p.team || p.also?.includes(t.id)).sort((a, b) => Number(b.id === p.team) - Number(a.id === p.team))
+        const main = (config.teams ?? []).find((t) => t.id === p.team)
         const card = (
           <button key={p.id} data-person={p.name} aria-label={mine ? 'Change your avatar' : `${p.name}, ${p.away ? 'away' : 'online'}, ${where}${count ? `, ${count} new` : ''}`}
             title={mine ? 'Change your avatar' : p.name} onClick={() => (mine ? change() : choose(p.id))}>
             <Face {...looks.get(p.id)!} away={p.away} />
             {!!count && <b class="count">{count}</b>}
             <span>{mine ? 'You' : p.name}</span>
-            {!(mine && !spot && teams.some((t) => t.id === p.area)) && <small>{spot ? `💬 ${where}` : where}</small>}
+            {!(mine && !spot && main?.id === p.area) && <small>{spot ? `💬 ${where}` : where}</small>}
           </button>
         )
         if (!mine || !config.teams?.length) return card
         return (
           <div key={p.id} class="me">
             {card}
-            <span class="departments" role="group" aria-label="Your departments">
-              {teams.map((t) => {
-                const here = areaOf(p.desk) === t.id
-                return <button key={t.id} aria-pressed={here} title={here ? `Your desk is in ${t.name}` : `Move to a desk in ${t.name}`} onClick={() => (here ? goBack() : sitIn(t.id))}><Badge config={config} team={t} server={current.value!.server} />{t.name}</button>
-              })}
-              <button class="more" aria-label="Choose your departments" title="Choose your departments" onClick={belong}>{teams.length ? '+' : 'Departments +'}</button>
-            </span>
+            <button class="department" aria-label={main ? `Your main department: ${main.name}` : 'Choose your departments'} title="Switch, add or change your departments" onClick={belong}>
+              {main && <Badge config={config} team={main} server={current.value!.server} />}{main?.name ?? 'Choose department'}<ChevronDown size={13} />
+            </button>
           </div>
         )
       })}
@@ -385,8 +381,9 @@ export function OfficeView({ session }: { session: Session }) {
           )}
           {popup === 'departments' && mine && (
             <Popup label="Your departments" wide close={close}>
-              <DepartmentPicker config={config} server={session.server} mine={{ team: mine.team, also: mine.also ?? [] }} picked={({ team, also }) => { saveProfile({ ...profile(), team, also }); belong(team, also) }} />
-              <small>You have one desk at a time. Switch under your name: the desk you leave is free for others.</small>
+              <DepartmentList config={config} server={session.server} mine={{ team: mine.team, also: mine.also ?? [] }} desk={areaOf(mine.desk)} picked={({ team, also }) => { saveProfile({ ...profile(), team, also }); belong(team, also) }}
+                sit={(team) => { close(); sitIn(team) }} />
+              <small>You have one desk at a time. The one you leave is free for others.</small>
               <button onClick={close}>Done</button>
             </Popup>
           )}

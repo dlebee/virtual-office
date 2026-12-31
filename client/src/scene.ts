@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Centerpiece, type CenterpieceConfig } from './centerpiece'
-import { type Area, areaAt, besideDesk, fromOffset, isFree, openNear, type Plan, type Point, route, seatAt, seatNear, spotAt, toOffset } from './plan'
+import { type Area, areaAt, besideDesk, fromOffset, isFree, lowAt, openNear, type Plan, type Point, route, seatAt, seatNear, spotAt, toOffset } from './plan'
 import { bodyOf } from './avatars'
 import { Desks } from './desks'
 import { disc, furnish, type Placed, ribbon, slab, together } from './furniture'
@@ -722,9 +722,10 @@ export class Scene {
       const strides = Math.ceil(distance / STRIDE)
       step.multiplyScalar(distance / strides)
       const from = here.clone()
-      const free = (x: number, z: number) => isFree(this.plan, { x, z }) && !this.isTaken(robot, x, z)
+      const over = now < landed || !!lowAt(this.plan, here).length // in the air, or on a table
+      const free = (x: number, z: number) => isFree(this.plan, { x, z }, over) && !this.isTaken(robot, x, z)
       for (let i = 0; i < strides; i++) {
-        const stuck = !isFree(this.plan, here)
+        const stuck = !isFree(this.plan, here, over)
         // One direction at a time, to slide along walls and desks.
         if (stuck || free(here.x + step.x, here.z)) here.x += step.x
         if (stuck || free(here.x, here.z + step.z)) here.z += step.z
@@ -913,8 +914,12 @@ export class Scene {
       if (!robot.moves[move]) move = INSTEAD[move] ?? move
       // At a desk that moves they get up or sit down as fast as it does, with their hands on it.
       const under = this.desks.under(root.position)
-      const high = under?.high ?? 0
-      robot.lift = robot.lift === undefined ? high : robot.lift + Math.max(-delta, Math.min(delta, high - robot.lift))
+      // On a table, a sofa or a wall that they jumped onto. In the air they are up before they get there.
+      const jumping = acting && robot.acting === 'Jump'
+      const tops = robot.pose === 'Idle' ? lowAt(this.plan, root.position, jumping ? 0.6 : 0.1).map((o) => ('r' in o ? o.top! : this.desks.topOf(o.id) ?? 0)) : []
+      const high = Math.max(under?.high ?? 0, ...tops)
+      const most = delta * (tops.length || (robot.lift ?? 0) > 0.3 ? 6 : 1)
+      robot.lift = robot.lift === undefined ? high : robot.lift + Math.max(-most, Math.min(most, high - robot.lift))
       if (root.children[0]) root.children[0].position.y = robot.lift
       const other = under?.moves && !walking && !acting ? robot.moves[GETS_UP[move] ?? ''] : undefined
       if (other && robot.moves[move]) {
