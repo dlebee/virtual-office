@@ -16,3 +16,13 @@ func driven(http.ResponseWriter, *http.Request) bool { return false }
 func drive(*offices, *notifier, *application.WebviewWindow) {}
 
 func browser(app *application.App) func(string) error { return app.Browser.OpenURL }
+
+// meetWindow is a window of Chrome, or a tab of the usual browser for who has no Chrome.
+func meetWindow(app *application.App) func(string) error {
+	return func(address string) error {
+		if chromeWindow(address) == nil {
+			return nil
+		}
+		return app.Browser.OpenURL(address)
+	}
+}

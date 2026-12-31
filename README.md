@@ -77,7 +77,7 @@ Set `call_providers` in `server/office.yaml` and restart the server. Update the 
 - `[livekit]` is the default and keeps automatic calls at meeting spots.
 - `[meet]` runs without a LiveKit server or media ports. For local setup, run `cd client && npm install` to skip the LiveKit installation in `make setup`.
 - `[livekit, meet]` has both next to each other: a spot starts on LiveKit, and anybody there with a Google account can
-  click **Switch to Google Meet**, also in a ghost meeting. The meeting then opens in the browser of everybody at the spot, and of whoever comes later.
+  click **Switch to Google Meet**, also in a ghost meeting. The meeting then opens for everybody at the spot, and for whoever comes later, in a Chrome window of its own. Without Chrome it opens in the usual browser.
 - `[meet, livekit]` starts on Meet if somebody at the spot has connected it, and on LiveKit if not.
 
 Who arrives at a spot is in its call. Back from Meet to LiveKit each person clicks to join, as Meet may still have their microphone.

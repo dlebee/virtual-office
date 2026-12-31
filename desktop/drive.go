@@ -87,6 +87,8 @@ func browser(*application.App) func(string) error {
 	return func(address string) error { opened.Store(address); return nil }
 }
 
+var meetWindow = browser
+
 // The rail does not run code from outside, but for the tests it has to.
 func init() {
 	evalInRail = " 'unsafe-eval'"
