@@ -169,6 +169,17 @@ for (const [name, config] of Object.entries(configs)) {
     }
     for (const d of plan.desks) if (areaAt(plan, { x: d.x - 1.3, z: d.z - 1.8 }) !== d.id.split('/')[0] || areaAt(plan, { x: d.x + 1.3, z: d.z + 0.8 }) !== d.id.split('/')[0]) wrong(d.id, 'is over the edge of its office')
 
+    // The logo of a department is on its floor, with nothing on it.
+    for (const t of config.teams ?? []) {
+      const area = areas.find((a) => a.id === t.id)
+      const e = area.emblem
+      if (!e || e.size < 3) { wrong(t.id, 'has no room for its logo', e?.size ?? ''); continue }
+      if (Math.abs(e.x - area.x) + e.size / 2 > area.w / 2 - 0.3 || Math.abs(e.z - area.z) + e.size / 2 > area.d / 2 - 0.3) wrong('the logo of', t.id, 'is over the edge')
+      for (const d of plan.desks) if (Math.abs(d.x - e.x) < e.size / 2 + 1 && e.z + e.size / 2 > d.z - 1.6 && e.z - e.size / 2 < d.z + 0.5) wrong(d.id, 'is on the logo')
+      for (const s of plan.spots) if (s.rug ? Math.abs(s.rug.x - e.x) < (s.rug.w + e.size) / 2 && Math.abs(s.rug.z - e.z) < (s.rug.d + e.size) / 2 : Math.hypot(s.x - e.x, s.z - e.z) < s.r + e.size / 2) wrong(s.id, 'is on the logo')
+      for (const o of props) if (toRect({ ...e, w: e.size, d: e.size }, o.x, o.z) < o.r - 0.05) wrong(o.id, 'is on the logo of', t.id)
+    }
+
     // Whoever comes in stands in the open, and gets everywhere on foot.
     const starts = Array.from({ length: 8 }, (_, seat) => standing(plan, { at: null, spot: '', desk: '', seat }))
     for (const p of starts) if (!isFree(plan, p)) wrong('no room to come in at', p.x, p.z)

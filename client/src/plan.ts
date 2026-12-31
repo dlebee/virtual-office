@@ -2,8 +2,8 @@ import { couch, couchNeeds, fill, type Path, type Prop, type Rect, type Round, t
 import { areaOf, type BoardConfig, type Config, type ExtraSpot, type Offset, type Person } from './types'
 
 export type Point = { x: number; z: number; facing: number }
-/** `label` is where its name begins, and who is inside below that; both are at most `most` wide. */
-export type Area = { id: string; name: string; color: string; kind: 'hall' | 'common' | 'team' | 'shared'; x: number; z: number; w: number; d: number; anchor: Offset; label: Offset & { most: number } }
+/** `label` is where its name begins, and who is inside below that; both are at most `most` wide. `emblem` is where its logo is, in the middle of the desks. */
+export type Area = { id: string; name: string; color: string; kind: 'hall' | 'common' | 'team' | 'shared'; x: number; z: number; w: number; d: number; anchor: Offset; label: Offset & { most: number }; emblem?: Offset & { size: number } }
 export type Desk = { id: string; x: number; z: number }
 /**
  * A couch in an office, an open meeting room in the courtyard, or stools or a round of sofas in a common area. `turn` is
@@ -20,6 +20,7 @@ const SHARED_COLOR = '#e0a93b'
 const COMMON_COLORS = ['#d9806c', '#6fae9b', '#a08ab8']
 const DESK_W = 3.8
 const ROW_D = 4.8
+const EMBLEM = 3.8 // the logo on the floor of an office, at most
 const SPOT_GAP = 0.8 // between meeting spots in an office
 const COUCH_W = 6.6 // the lounge at the right of an office
 const COUCH_AT = 3.1 // from the right edge to the middle of that
@@ -87,7 +88,8 @@ export function layOut(config: Config, shared: string[], extra: ExtraSpot[]): Pl
   ].map(({ sizes, ...o }) => {
     const across = Math.ceil(Math.sqrt(o.desks))
     const [first, ...spots] = spotsOf(o.id, sizes, () => 'stools') // the first is the couch
-    const d = Math.max(ROW_D * Math.ceil(o.desks / across) + 1, first ? couchNeeds(first.size) : 0, ...spots.map((s) => s.r * 2 + 1.6))
+    const rows = Math.ceil(o.desks / across)
+    const d = Math.max(ROW_D * rows + 1 + (o.kind !== 'team' ? 0 : rows > 1 ? 1.6 : 3.4), first ? couchNeeds(first.size) : 0, ...spots.map((s) => s.r * 2 + 1.6))
     const sofa = first && { ...first, look: 'couch' as const, turn: -half, r: Math.max(...couch(first.size, d).seats.map((p) => Math.hypot(p.x, p.z))) + 0.35 }
     const stacks = stacked(spots, d)
     return { ...o, across, sofa, stacks, d, w: Math.max(9, across * DESK_W + (sofa ? COUCH_W : 0) + sum(stacks.map((s) => s.w)) + 0.8) }
@@ -170,8 +172,17 @@ export function layOut(config: Config, shared: string[], extra: ExtraSpot[]): Pl
       const right = west + area.w
       addSpot(sofa, right - COUCH_AT, z, area.color, { x: right - 0.55 - RUG / 2, z, w: RUG, d: area.d - 1.1 })
     }
-    for (let n = 0; n < across * Math.ceil(desks / across); n++) {
-      const [dx, dz] = [first + DESK_W * ((n % across) + 0.5), top + 2.7 + Math.floor(n / across) * ROW_D]
+    // Half of the rows are behind the logo and half before it. A single row looks at it.
+    const rows = Math.ceil(desks / across)
+    const behind = Math.max(1, Math.floor(rows / 2))
+    const aisle = area.kind === 'team' ? area.d - ROW_D * rows - 1 : 0
+    const rowAt = (row: number) => top + 2.7 + row * ROW_D + (row >= behind ? aisle : 0)
+    if (aisle) {
+      const [from, to] = [rowAt(behind - 1) + 0.55, rows > behind ? rowAt(behind) - 1.6 : top + area.d - 0.5]
+      Object.assign(area, { emblem: { x: first + (across * DESK_W) / 2, z: (from + to) / 2, size: Math.min(EMBLEM, to - from - 0.3) } })
+    }
+    for (let n = 0; n < across * rows; n++) {
+      const [dx, dz] = [first + DESK_W * ((n % across) + 0.5), rowAt(Math.floor(n / across))]
       if (n < desks) plan.desks.push({ id: `${area.id}/desk-${n + 1}`, x: dx, z: dz })
       else if ((n + i) % 2) plan.props.push(thing('shelf', dx, dz - 0.6, 0, area.color))
       else plan.props.push(thing('plant', dx - 0.6, dz - 0.6, 0, area.color, 1.3), thing('plant', dx + 0.4, dz - 0.3, 1, area.color))
