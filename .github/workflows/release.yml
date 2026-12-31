@@ -60,7 +60,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   test:
-    name: Test, build the client
+    name: Test
     if: needs.version.outputs.kind != 'livekit'
     runs-on: ubuntu-latest
     needs: version
@@ -83,6 +83,7 @@ jobs:
         with: {node-version: 26, package-manager-cache: false}
 
       - name: Test the server
+        if: env.KIND == 'server'
         run: cd server && go vet ./... && go test ./...
       # Here and not in the jobs that sign, so that no npm package runs next to a signing key.
       - name: Check and build the client
