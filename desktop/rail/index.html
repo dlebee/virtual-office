@@ -13,8 +13,20 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="8" height="14" rx="2" /><rect x="13" y="5" width="8" height="14" rx="2" /></svg>
       </button>
       <button id="add" aria-label="Add an office" title="Add an office">+</button>
+      <button id="gear" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></svg>
+      </button>
     </nav>
     <main id="pages"></main>
+    <dialog id="settings" aria-label="Settings">
+      <header><h1>Settings</h1><button id="close" aria-label="Close settings" title="Close">×</button></header>
+      <div role="tablist">
+        <button role="tab" id="tab-offices" aria-controls="panel-offices">Offices</button>
+        <button role="tab" id="tab-about" aria-controls="panel-about">About</button>
+      </div>
+      <div role="tabpanel" id="panel-offices" aria-labelledby="tab-offices"></div>
+      <div role="tabpanel" id="panel-about" aria-labelledby="tab-about"><b>3D Virtual Office</b><small id="version"></small></div>
+    </dialog>
     <script src="rail.js"></script>
   </body>
 </html>
