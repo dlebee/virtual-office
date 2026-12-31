@@ -17,7 +17,7 @@ await finish(async () => {
     return page
   }))
   await Promise.all([live(ana, 'Ben'), live(ben, 'Ana')])
-  const picker = (page) => page.getByLabel('Call provider for everyone here')
+  const picker = (page) => page.getByRole('button', { name: 'Switch to Google Meet' })
   assert.equal(await picker(ana).count(), 0)
   assert.equal(await ana.locator('.where .call-provider').innerText(), 'LiveKit')
 
@@ -31,7 +31,7 @@ await finish(async () => {
   await signIn(cleo)
   await enter(cleo, 'Cleo')
   await cleo.evaluate(() => window.office.go('hall/spot-2'))
-  await cleo.getByText(/Waiting for someone who has allowed Google Meet/).waitFor()
+  await cleo.getByText(/Waiting for someone who has connected Google Meet/).waitFor()
   assert.equal(await picker(cleo).count(), 0)
   await silent(cleo, 'Cleo')
 })

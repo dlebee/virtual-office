@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
 import { desktop } from './desktop'
-import { forgetLogin, fromInvitation, fromPassword, type Login, newNonce, savedLogin, saveLogin } from './keys'
+import { forgetLogin, forgetMeet, fromInvitation, fromPassword, type Login, newNonce, savedLogin, savedMeet, saveLogin, saveMeet } from './keys'
 import { app, checkVersions, type Protocol } from './protocol'
 import type { Config } from './types'
 
@@ -116,9 +116,27 @@ export async function askGoogle({ server }: { server: string }, meet = false): P
   return { challenge, value, ...await desktop.signInWithGoogle({ nonce, client, ...(meet && { meet }) }) }
 }
 
-/** Lets the person allow calls in Google Meet. Only for who wants them: signing in never asks. */
-export async function allowMeet({ server, login }: Session) {
-  await post(server, 'meet', { ...await askGoogle({ server }, true), token: login.token })
+/** Lets the person connect Google Meet, once: this computer remembers it. Only for who wants it: signing in never asks. */
+export async function allowMeet({ server, login, you: { email = '' } }: Session, asks: () => void) {
+  const { token } = login
+  const kept = savedMeet(server, email)
+  if (kept) {
+    try {
+      await post(server, 'meet', { token, grant: kept })
+      return
+    } catch (error) {
+      if (error instanceof NoAnswer || error instanceof Refused) throw error
+      forgetMeet() // it is over
+    }
+  }
+  asks()
+  const { grant } = await post<{ grant?: string }>(server, 'meet', { ...await askGoogle({ server }, true), token })
+  if (grant) saveMeet({ server, email, grant })
+}
+
+export async function endMeet({ server, login, you: { email = '' } }: Session) {
+  await post(server, 'meet', { token: login.token, grant: savedMeet(server, email), forget: true })
+  forgetMeet()
 }
 
 export async function finishGoogle({ server, door }: Found, google: GoogleSignIn) {

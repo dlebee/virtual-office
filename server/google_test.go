@@ -26,8 +26,9 @@ import (
 // fakeGoogle signs what Google would. The app talks to it in desktop/google; here we only need its tokens.
 type fakeGoogle struct {
 	*httptest.Server
-	key   *rsa.PrivateKey
-	asked atomic.Int32 // for tokens
+	key     *rsa.PrivateKey
+	asked   atomic.Int32 // for tokens
+	revoked atomic.Bool
 }
 
 func newFakeGoogle(t *testing.T) *fakeGoogle {
@@ -40,20 +41,31 @@ func fakeGoogleWithScope(t *testing.T, scope string) *fakeGoogle {
 	f := &fakeGoogle{key: key}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		respond(w, map[string]any{"issuer": f.URL, "authorization_endpoint": f.URL, "token_endpoint": f.URL + "/token",
+		respond(w, map[string]any{"issuer": f.URL, "authorization_endpoint": f.URL, "token_endpoint": f.URL + "/token", "revocation_endpoint": f.URL + "/revoke",
 			"jwks_uri": f.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
 	})
 	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, _ *http.Request) {
 		respond(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &f.key.PublicKey, KeyID: "1", Algorithm: "RS256", Use: "sig"}}})
 	})
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) { // here the code is the token
+		if r.FormValue("grant_type") == "refresh_token" {
+			if r.FormValue("client_secret") != "hush" || r.FormValue("refresh_token") != "keep" || f.revoked.Load() {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error": "invalid_grant"}`))
+				return
+			}
+			respond(w, map[string]any{"access_token": "y", "token_type": "Bearer", "expires_in": 3600})
+			return
+		}
 		if r.FormValue("client_id") != "client" || r.FormValue("client_secret") != "hush" || r.FormValue("code_verifier") != "verifier" || r.FormValue("redirect_uri") != appRedirect {
 			http.Error(w, `{"error": "invalid_grant"}`, http.StatusBadRequest)
 			return
 		}
 		f.asked.Add(1)
-		respond(w, map[string]string{"access_token": "x", "scope": scope, "token_type": "Bearer", "id_token": r.FormValue("code")})
+		respond(w, map[string]string{"access_token": "x", "scope": scope, "token_type": "Bearer", "refresh_token": "keep", "id_token": r.FormValue("code")})
 	})
+	mux.HandleFunc("POST /revoke", func(_ http.ResponseWriter, r *http.Request) { f.revoked.Store(r.FormValue("token") == "keep") })
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(f.Close)
 	return f
