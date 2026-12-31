@@ -1,3 +1,4 @@
+import { app } from './protocol'
 import type { Session } from './server'
 import type { CallInfo, Offset, State } from './types'
 
@@ -59,7 +60,7 @@ export class Link {
     const { server, login } = this.session
     const socket = new WebSocket(`${server.replace(/^http/, 'ws')}/api/link`)
     this.socket = socket
-    socket.onopen = () => socket.send(JSON.stringify({ type: 'hello', token: login.token, ...this.who }))
+    socket.onopen = () => socket.send(JSON.stringify({ type: 'hello', ...app, token: login.token, ...this.who }))
     socket.onmessage = ({ data }) => {
       const m = JSON.parse(data)
       switch (m.type) {

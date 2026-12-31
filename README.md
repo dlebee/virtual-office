@@ -48,6 +48,12 @@ The buttons at the right do the same.
 
 **Walking.** WASD or the arrow keys, with Shift to run and Space to jump. Or right-click where to go. Stop on a meeting spot to join it and sit down.
 
+## Versions
+
+The app and the server each speak a range of protocol versions, and get along if those meet. Otherwise the app says which
+side needs an update, before anybody signs in. The ranges and what each version means are in `server/protocol.go` and
+`client/src/protocol.ts`; change both together. The version of the app or the server is only shown and logged.
+
 ## Settings
 
 `server/office.yaml` describes the building: teams, desks, meeting spots and limits. `server/.env` has the rest; see

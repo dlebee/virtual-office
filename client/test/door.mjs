@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { finish, launch, open, startSite } from './setup.mjs'
 
 const PASSWORD = 'a secret nobody should see'
-const DOOR = { company: 'Made up', auth: { mode: 'password', salt: 'c2FsdHNhbHRzYWx0c2FsdA==' } }
+let DOOR = { company: 'Made up', auth: { mode: 'password', salt: 'c2FsdHNhbHRzYWx0c2FsdA==' } }
 
 await finish(async () => {
   const site = await startSite(8160)
@@ -114,4 +114,19 @@ await finish(async () => {
 
   // And what is no address at all goes nowhere.
   for (const address of ['ftp://office.example.com', 'not an address', 'javascript://alert']) assert.deepEqual(await type(address), { origins: [], sent: [], warned: false }, address)
+
+  // An app and an office that do not get along say so, before anybody types a password. Those that said nothing yet do.
+  const plain = DOOR
+  for (const [protocol, says] of [[{ oldest: 900, newest: 901 }, /too old for this office/], [{ oldest: 0, newest: 1 }, /server \(9\.9\) needs an update/], [{ oldest: 1, newest: 900 }, null]]) {
+    DOOR = { ...plain, protocol, version: '9.9' }
+    await page.goto(site)
+    asked = []
+    await page.getByLabel('Server').fill('https://office.example.com')
+    answers = ['https:']
+    await page.getByLabel('Server').press('Enter')
+    if (says) await page.locator('.problem', { hasText: says }).waitFor()
+    else await page.getByLabel('Password').waitFor()
+    assert.equal(await page.getByLabel('Password').isVisible(), !says)
+    assert.ok(asked.every(([, method]) => method === 'GET'), 'something was sent to an office that does not fit')
+  }
 })

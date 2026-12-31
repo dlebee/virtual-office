@@ -64,6 +64,7 @@ type request struct {
 	Place string `json:"place"`
 
 	// hello
+	app
 	Token    string   `json:"token"` // the access token
 	Name     string   `json:"name"`
 	Team     string   `json:"team"` // the main department
@@ -207,6 +208,9 @@ func (s *Server) join(l *link, hello request) error {
 	name := cleanName(hello.Name)
 	if hello.Type != "hello" {
 		return errors.New("say who you are first")
+	}
+	if err := hello.check(); err != nil {
+		return err
 	}
 	if hello.Avatar != "" && !validAvatar.MatchString(hello.Avatar) || !validColor.MatchString(hello.Color) {
 		return errNoAvatar

@@ -19,6 +19,8 @@ export type Shell = {
    * share one localStorage need it, as sign-ins are kept under it. Leave it out if each page has a storage of its own.
    */
   office?: string
+  /** Of the desktop app, such as 0.1.0. */
+  version?: string
   /**
    * At the start, and whenever something changes. No `name` means that the client does not know yet which office this is:
    * keep the name from before. An empty one means that nobody is signed in here any more. `unread` has questions too.

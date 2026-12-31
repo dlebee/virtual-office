@@ -1,12 +1,13 @@
 import { signal } from '@preact/signals'
 import { desktop } from './desktop'
 import { forgetLogin, fromInvitation, fromPassword, type Login, newNonce, savedLogin, saveLogin } from './keys'
+import { app, checkVersions, type Protocol } from './protocol'
 import type { Config } from './types'
 
 export type Session = { server: string; login: Login; config: Config; you: You }
 /** What the server knows about us. `name` is from Google, or the one of a guest. */
 export type You = { name?: string; email?: string; admin: boolean; guest: boolean }
-type Door = { company: string; auth: { mode: string; salt: string } }
+type Door = { company: string; protocol?: Protocol; version?: string; auth: { mode: string; salt: string } }
 /** An office that answered. */
 export type Found = { server: string; door: Door }
 
@@ -63,6 +64,7 @@ export async function find(typed: string): Promise<Found> {
     try {
       const door = await request<Door>(`${server}/api/door`, { signal: AbortSignal.timeout(i < servers.length - 1 ? 4000 : 15000) })
       if (!door.auth) throw new Error('There is no office at that address.')
+      checkVersions(door)
       if (!['password', 'google'].includes(door.auth.mode)) throw new Error('This server signs people in another way. Update the app.')
       return { server, door }
     } catch (error) {
@@ -72,7 +74,7 @@ export async function find(typed: string): Promise<Found> {
   throw new NoAnswer()
 }
 
-const post = <T,>(server: string, path: string, body: object) => request<T>(`${server}/api/${path}`, { method: 'POST', body: JSON.stringify(body) })
+const post = <T,>(server: string, path: string, body: object) => request<T>(`${server}/api/${path}`, { method: 'POST', body: JSON.stringify({ ...app, ...body }) })
 type Answer = { token: string; config: Config; you: You; key: string }
 
 const savedFor = (server: string) => {

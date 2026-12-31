@@ -11,7 +11,7 @@ kvo() { command kvo "$@" --context "$CONTEXT"; }
 vm() { command kvo exec silo office -n office --context "$CONTEXT" -- "$@"; }
 
 build=$(mktemp -d); mkdir "$build/srv"; trap 'rm -rf "$build"' EXIT
-(cd ../server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags=-s -o "$build/srv/office.new" .)
+(cd ../server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -X main.version=$(git describe --always --dirty)" -o "$build/srv/office.new" .)
 cp "$office/office.yaml" "$build/srv/office.yaml" # this office's own settings; not in git, as it has people's addresses
 install -m 600 google.env "$build/srv/google.env" # from google-secret.sh; not in git
 

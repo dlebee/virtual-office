@@ -69,6 +69,7 @@
 
   window.desktop = {
     office: String(office),
+    version: APP_VERSION,
     report: (status) => void call('report', status),
     notify: (message) => void call('notify', message),
     startCall: () => call('startCall'),

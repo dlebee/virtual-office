@@ -117,7 +117,7 @@ func serve() error {
 func routes(server *Server, mediaPort int) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/door", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, map[string]any{"company": server.config.Company, "auth": server.auth.Describe()})
+		respond(w, map[string]any{"company": server.config.Company, "auth": server.auth.Describe(), "protocol": protocol, "version": version})
 	})
 	mux.HandleFunc("POST /api/login", server.serveLogin)
 	mux.HandleFunc("POST /api/renew", server.serveRenew)

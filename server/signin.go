@@ -16,6 +16,7 @@ import (
 
 // Login is what somebody sends to sign in. Which parts depends on the way.
 type Login struct {
+	app
 	Token string `json:"token"` // an old one, if they have it
 	Proof string `json:"proof"` // of the password; of the secret and the code for an invitation
 	// Google
@@ -38,11 +39,20 @@ type you struct {
 	Guest bool   `json:"guest"`
 }
 
+// fits says no to an app that does not get along with this server.
+func fits(w http.ResponseWriter, a app) bool {
+	err := a.check()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusUpgradeRequired)
+	}
+	return err == nil
+}
+
 // serveLogin and serveRenew both give an access token and what the office looks like: for signing in, and for coming
 // back with a token that still works.
 func (s *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
 	var login Login
-	if !read(w, r, &login) {
+	if !read(w, r, &login) || !fits(w, login.app) {
 		return
 	}
 	old, err := s.tokens.signed(login.Token)
@@ -67,7 +77,7 @@ func (s *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		slog.Warn("a sign-in failed", "from", from, "error", err)
+		slog.Warn("a sign-in failed", "from", from, "app", cleanName(login.Version), "error", err)
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return
 	}
@@ -93,9 +103,10 @@ func (s *Server) signIn(login Login, account Account, old claims) (who claims, n
 
 func (s *Server) serveRenew(w http.ResponseWriter, r *http.Request) {
 	var renew struct {
+		app
 		Token string `json:"token"`
 	}
-	if !read(w, r, &renew) {
+	if !read(w, r, &renew) || !fits(w, renew.app) {
 		return
 	}
 	s.mu.Lock()

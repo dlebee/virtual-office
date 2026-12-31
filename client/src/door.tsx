@@ -5,6 +5,7 @@ import { LookPicker } from './face'
 import { forgetLogin, savedLogin, wasInside } from './keys'
 import type { Who } from './link'
 import { enter, notice } from './office'
+import { version, WrongVersion } from './protocol'
 import { address, askGoogle, company, connect, find, finishGoogle, type Found, invitation, join, NoAnswer, openTo, readInvitation, type Session, suggestedServer } from './server'
 
 const PROFILE = keyFor('office.profile')
@@ -95,6 +96,7 @@ export function Door() {
         if (!session) setThere(there)
       } catch (error) {
         if (!remembering.current) return
+        if (error instanceof WrongVersion) notice.value = error.message
         if (there?.door.auth.mode === 'google' && !(error instanceof NoAnswer)) {
           notice.value = error instanceof Error ? error.message : String(error)
           if (!guest) setThere(there)
@@ -192,6 +194,7 @@ export function Door() {
         {warn && <p class="open" role="alert"><b>This connection is not encrypted (http).</b> Others on the network could see who is there and get into the office. Only go on if you trust the network.</p>}
         <button class="gold" disabled={busy}>{busy ? 'Checking…' : warn ? 'Go on without encryption' : 'Continue'}</button>
         <p class="problem" role="status">{notice}</p>
+        {version && <small class="version">Office {version}</small>}
       </form>
     )
   }

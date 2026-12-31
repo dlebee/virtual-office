@@ -208,7 +208,7 @@ func (s *site) start(w http.ResponseWriter, o *office) {
 		stored.WriteString("{}")
 	}
 	nonce := rand.Text()
-	script := strings.NewReplacer("OFFICE_ID", strconv.Itoa(id), "OFFICE_KEY", next.key, "STORED", stored.String(), "IN_BROWSER", strconv.FormatBool(inBrowser), "PAGE_ADDRESS", pageAddress).Replace(pageScript)
+	script := strings.NewReplacer("OFFICE_ID", strconv.Itoa(id), "OFFICE_KEY", next.key, "STORED", stored.String(), "IN_BROWSER", strconv.FormatBool(inBrowser), "PAGE_ADDRESS", pageAddress, "APP_VERSION", strconv.Quote(version)).Replace(pageScript)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = strings.NewReplacer(
 		"'nonce-NONCE'", "'nonce-"+nonce+"'"+evalInRail,
