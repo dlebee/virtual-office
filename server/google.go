@@ -54,6 +54,7 @@ var googleIssuer = "https://accounts.google.com" // only a build with the tag fa
 
 var (
 	errGoogleAgain = errors.New("that took too long; sign in with Google again")
+	errOldApp      = errors.New("this version of the app is too old for this office; get the new one")
 	errNotListed   = errors.New("you are not on the list of this office anymore")
 )
 
@@ -187,7 +188,10 @@ func nonceFor(challenge, address, value string) string {
 
 // Identify asks Google who it is. Every challenge gets one try, so nobody can make us ask again and again.
 func (g *googleAuth) Identify(ctx context.Context, login Login) (who Account, err error) {
-	if !validProof.MatchString(login.Value) || !validRedirect.MatchString(login.Redirect) || login.Code == "" || !g.take(login.Challenge) {
+	if login.Code == "" { // until test.5 the app went to Google by itself
+		return who, errOldApp
+	}
+	if !validProof.MatchString(login.Value) || !validRedirect.MatchString(login.Redirect) || !g.take(login.Challenge) {
 		return who, errGoogleAgain
 	}
 	failed := func(err error) (Account, error) {
