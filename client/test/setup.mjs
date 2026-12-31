@@ -116,7 +116,9 @@ export const until = (page, what, check, arg, timeout = 15000) =>
 
 /** Out of the grid of the meeting, so the keys walk again. */
 export async function showMap(page) {
-  await page.getByRole('button', { name: 'Show the map' }).click()
+  const toggle = page.getByRole('button', { name: 'Show the map' })
+  await toggle.or(page.getByRole('button', { name: 'Show the meeting' })).waitFor()
+  if (await toggle.isVisible()) await toggle.click()
   await until(page, 'the map shows', () => !window.office.scene.covered)
 }
 /** Goes to a desk, or to a meeting spot and into its call: whoever leaves before that gets an error from the browser. */

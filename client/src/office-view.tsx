@@ -121,6 +121,9 @@ function People({ config, plan, looks, change, choose }: { config: Config; plan:
   )
 }
 
+const meetingView = 'office.meetingView'
+const prefersMap = () => localStorage.getItem(meetingView) === 'map'
+
 export function OfficeView({ session }: { session: Session }) {
   const { config } = session
   const host = useRef<HTMLDivElement>(null)
@@ -139,7 +142,14 @@ export function OfficeView({ session }: { session: Session }) {
   const ghostNow = now?.ghost?.id ?? ''
   const meeting = ghostNow || spotNow
   const inMeeting = now?.people.filter((p) => (now.ghost ? now.ghost.members.includes(p.id) : p.spot === spotNow)) ?? []
-  const [onMap, setOnMap] = useState(false)
+  const [temporaryMap, setTemporaryMap] = useState<string>()
+  const [mapPreference, setMapPreference] = useState(prefersMap)
+  const onMap = mapPreference || temporaryMap === meeting
+  const toggleMeetingView = () => {
+    setTemporaryMap(undefined)
+    setMapPreference(!onMap)
+    localStorage.setItem(meetingView, onMap ? 'grid' : 'map')
+  }
   const current = meeting && offer.value?.place === meeting ? offer.value : undefined
   const usingMeet = current?.provider === 'meet'
   const meetCode = current?.meet
@@ -201,7 +211,7 @@ export function OfficeView({ session }: { session: Session }) {
       }
     }))
   }, [scene, now, plan])
-  useEffect(() => setOnMap(false), [meeting])
+  useEffect(() => setTemporaryMap(undefined), [meeting])
   useEffect(() => { if (ghostNow) notice.value = '' }, [ghostNow]) // they answered
   useEffect(() => { scene?.showCenterpiece(session.server, config.centerpiece) }, [scene, session])
   useEffect(() => { if (mine) scene?.follow(mine.id, spotNow) }, [scene, spotNow, mine?.id, mine?.desk])
@@ -264,7 +274,7 @@ export function OfficeView({ session }: { session: Session }) {
     ...(other.user === myself.value ? [] : [{ name: 'Message', icon: <MessageCircle />, key: 'Digit1', run: () => show(directChannel(myself.value, other.user)) }]),
     { name: mine?.spot ? 'Invite here' : 'Meet', icon: <VideoIcon />, key: 'Digit2', run: () => meet(other.id) },
     { name: ghostNow ? 'Add to ghost' : 'Ghost meeting', icon: <Ghost />, key: 'Digit3', run: () => { ghost('ask', other.id); notice.value = ghostNow ? `Somebody else in the meeting has to agree to ${other.name}.` : `Asked ${other.name}. Only you two will know.` } },
-    { name: 'Follow', icon: <Footprints />, key: 'Digit4', run: () => { setOnMap(true); setFollowing(other.id) } },
+    { name: 'Follow', icon: <Footprints />, key: 'Digit4', run: () => { setTemporaryMap(meeting); setFollowing(other.id) } },
     { name: 'Wave', icon: '👋', key: 'Digit5', run: () => react('wave') },
     ...(other.spot && other.spot !== mine?.spot ? [{ name: 'Join them', icon: <Users />, key: 'Digit6', run: () => go(other.spot) }] : []),
   ]
@@ -382,7 +392,7 @@ export function OfficeView({ session }: { session: Session }) {
             <IconButton label="Meetings" icon={CalendarPlus} onClick={open('places')} />
             <IconButton label="Chat" icon={MessageCircle} count={unreadCount.value}
               onClick={() => show(shown.value ? '' : Object.keys(unread.value)[0] ?? (ghostNow || (mine.spot ? `spot/${mine.spot}` : 'area/hall')))} />
-            {meeting && <IconButton label={onMap ? 'Show the meeting' : 'Show the map'} icon={onMap ? LayoutGrid : MapIcon} onClick={() => setOnMap(!onMap)} />}
+            {meeting && <IconButton label={onMap ? 'Show the meeting' : 'Show the map'} icon={onMap ? LayoutGrid : MapIcon} onClick={toggleMeetingView} />}
             {isAtDesk(mine) && <IconButton label={upright ? 'Sit down (E)' : 'Stand up (E)'} icon={upright ? Armchair : ArrowUpFromLine} onClick={changePosture} />}
             {mine.desk && !away && <IconButton label="Give up my desk" icon={DoorOpen} onClick={giveUpDesk} />}
             {session.you.admin && <IconButton label="Guests" icon={UserPlus} onClick={open('guests')} />}
@@ -393,7 +403,7 @@ export function OfficeView({ session }: { session: Session }) {
           </nav>}
         </footer>
       </main>
-      {shown.value && <ChatPanel config={config} plan={plan} close={() => show('')} find={(id) => { setOnMap(true); scene?.find(id) }} />}
+      {shown.value && <ChatPanel config={config} plan={plan} close={() => show('')} find={(id) => { setTemporaryMap(meeting); scene?.find(id) }} />}
     </div>
   )
 }

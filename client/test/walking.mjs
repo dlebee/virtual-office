@@ -110,7 +110,8 @@ await finish(async () => {
   const steps = ben.received.slice(before).map((m) => JSON.parse(m)).filter((m) => m.type === 'state').map((m) => m.people.find((p) => p.name === 'Me').spot)
   assert.ok(!steps.includes(first.id), 'walking across a meeting spot joined it')
   assert.deepEqual((await person(ben, 'Me')).at, (await person(me, 'Me')).at, 'Ben sees me somewhere else')
-  await showMap(me)
+  assert.equal(await me.getByRole('button', { name: 'Show the meeting' }).count(), 1, 'map choice was lost on joining another meeting')
+  assert.equal(await me.evaluate(() => localStorage.getItem('office.meetingView')), 'map')
   await until(me, 'the microphone is on again', () => window.office.call.room?.localParticipant.isMicrophoneEnabled)
   await me.screenshot({ path: 'test/walking.png' })
 
