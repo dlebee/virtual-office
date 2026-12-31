@@ -18,7 +18,7 @@ await finish(async () => {
   assert.deepEqual(await names(), ['Product', '+'])
   // Product has the logo of the office, and Engineering a badge made from its name.
   await until(ana, 'both have their badge on the map', () => window.office.scene.building.children.filter((o) => o.name === 'badge').length === 2)
-  assert.ok(await mine.locator('img.badge').evaluate((image) => image.complete && image.naturalWidth > 0))
+  assert.ok(await mine.locator('.badge img').evaluate((image) => image.complete && image.naturalWidth > 0))
 
   await mine.getByRole('button', { name: 'Choose your departments' }).click()
   await ana.getByRole('checkbox', { name: 'Engineering' }).check()

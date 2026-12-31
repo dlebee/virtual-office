@@ -40,12 +40,40 @@ export const initials = (name: string) => {
   return (words.length > 1 ? [...words[0]][0] + [...words[1]][0] : [...words[0]].slice(0, 2).join('')).toUpperCase()
 }
 
+// Every department has another shape, with its logo in the center. In a square of 100; the edge is drawn round, 10 wide.
+const corners = (n: number, turn: number, r = 42, cy = 50) => 'M' + Array.from({ length: n }, (_, i) => {
+  const at = ((i + turn) / n) * 2 * Math.PI - Math.PI / 2
+  return `${(50 + r * Math.cos(at)).toFixed(1)} ${(cy + r * Math.sin(at)).toFixed(1)}`
+}).join('L') + 'Z'
+const petals = (n: number) => {
+  const at = (i: number) => { const a = (i / n) * 2 * Math.PI - Math.PI / 2; return `${(50 + 37 * Math.cos(a)).toFixed(1)} ${(50 + 37 * Math.sin(a)).toFixed(1)}` }
+  const r = (37 * Math.sin(Math.PI / n) * 1.05).toFixed(1)
+  return `M${at(0)}` + Array.from({ length: n }, (_, i) => `A${r} ${r} 0 0 1 ${at(i + 1)}`).join('') + 'Z'
+}
+const SHAPES = [
+  corners(6, 0), // hexagon
+  'M50 8A42 42 0 1 1 49.9 8Z', // circle
+  'M50 8L87 19V48C87 70 70 85 50 93C30 85 13 70 13 48V19Z', // shield
+  petals(8), // flower
+  'M14 14H86V86H14Z', // square
+  corners(8, 0.5, 45), // octagon
+  corners(4, 0, 45), // diamond
+  corners(5, 0, 45, 53), // pentagon
+  petals(5), // clover
+  'M22 14H78L93 50L78 86H22L7 50Z', // gem
+]
+const shapeOf = (config: Config, team: Team) => SHAPES[Math.max(0, (config.teams ?? []).findIndex((t) => t.id === team.id)) % SHAPES.length]
+
 export function Badge({ config, team, server }: { config: Config; team: Team; server: string }) {
   const [failed, setFailed] = useState('')
   const image = team.image && server + team.image
-  if (image && image !== failed) return <img class="badge" src={image} alt="" onError={() => setFailed(image)} />
+  const own = image && image !== failed
+  const color = teamColor(config, team.id)
   const Icon = iconFor(team.name)
-  return <i class="badge" style={{ background: teamColor(config, team.id) }} aria-hidden="true">{Icon ? <Icon /> : initials(team.name)}</i>
+  return <i class="badge" aria-hidden="true">
+    <svg viewBox="0 0 100 100"><path d={shapeOf(config, team)} fill={own ? '#fff' : color} stroke={color} stroke-width="10" stroke-linejoin="round" /></svg>
+    {own ? <img src={image} alt="" onError={() => setFailed(image)} /> : Icon ? <Icon /> : <b>{initials(team.name)}</b>}
+  </i>
 }
 
 function load(url: string) {
@@ -64,30 +92,43 @@ export async function badgePicture(config: Config, team: Team, server: string) {
   const size = canvas.width = canvas.height = 256
   const c = canvas.getContext('2d')!
   const image = team.image && await load(server + team.image).catch(() => undefined)
-  c.beginPath()
-  c.roundRect(4, 4, size - 8, size - 8, 60)
-  c.fillStyle = image ? '#fff' : teamColor(config, team.id)
-  c.fill()
-  c.clip()
+  const color = teamColor(config, team.id)
+  const shape = new Path2D(shapeOf(config, team))
+  c.save()
+  c.scale(size / 100, size / 100)
+  c.lineJoin = 'round'
+  c.lineWidth = 10
+  c.strokeStyle = color
+  c.fillStyle = image ? '#fff' : color
+  c.stroke(shape)
+  c.fill(shape)
+  // A thin line inside the edge, like on an emblem.
+  c.translate(50, 50)
+  c.scale(0.86, 0.86)
+  c.translate(-50, -50)
+  c.lineWidth = 3
+  c.strokeStyle = image ? color : '#ffffffa0'
+  c.stroke(shape)
+  c.restore()
   const inside = (picture: HTMLImageElement, most: number) => {
     const [w, h] = [picture.naturalWidth || 1, picture.naturalHeight || 1]
     const scale = most / Math.max(w, h)
     c.drawImage(picture, (size - w * scale) / 2, (size - h * scale) / 2, w * scale, h * scale)
   }
   if (image) {
-    inside(image, 216)
+    inside(image, 130)
     return canvas
   }
   const Icon = iconFor(team.name)
   if (Icon) {
     const holder = document.createElement('div')
-    render(<Icon size={160} color="#fff" />, holder)
+    render(<Icon size={256} color="#fff" />, holder)
     const svg = new XMLSerializer().serializeToString(holder.firstElementChild!)
     render(null, holder)
-    inside(await load('data:image/svg+xml,' + encodeURIComponent(svg)), 160)
+    inside(await load('data:image/svg+xml,' + encodeURIComponent(svg)), 122)
   } else {
     c.fillStyle = '#fff'
-    c.font = '700 120px system-ui, sans-serif'
+    c.font = '700 96px system-ui, sans-serif'
     c.textAlign = 'center'
     c.textBaseline = 'middle'
     c.fillText(initials(team.name), size / 2, size / 2 + 6)
