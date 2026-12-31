@@ -291,6 +291,32 @@ func TestSomebodyIsInSeveralDepartments(t *testing.T) {
 	}
 }
 
+func TestSwitchingBetweenDepartments(t *testing.T) {
+	b, enter := testBuilding(t)
+	eva := b.come(&Person{ID: "eva", User: "eva", Name: "eva", Team: "red", Also: []string{"blue"}})
+	b.giveDesk(eva)
+	red := eva.Desk
+	ok(t, b.sitIn(eva, "blue"))
+	if _, taken := b.desks[red]; taken || !strings.HasPrefix(eva.Desk, "blue/") || eva.Area != "blue" {
+		t.Fatalf("eva should only have a desk in blue, has %q, and red is taken: %v", eva.Desk, taken)
+	}
+	blue := eva.Desk
+	b.stand(enter("ben"), false)
+	_, err := b.walk(eva, "hall", "", Point{1, 1})
+	ok(t, err)
+	ok(t, b.sitIn(eva, "blue"))
+	if eva.Desk != blue || !eva.sitsAt(blue) {
+		t.Fatal("eva should be back at the same desk")
+	}
+	dan := enter("dan")
+	ok(t, b.takeDesk(enter("ana"), "red/desk-1"))
+	ok(t, b.takeDesk(dan, "red/desk-2"))
+	refused(t, b.sitIn(eva, "red"))
+	if eva.Desk != blue {
+		t.Fatal("eva should keep the desk when red is full")
+	}
+}
+
 func TestAddedSpotsKeepTheirPlace(t *testing.T) {
 	b, enter := testBuilding(t)
 	ana, ben := enter("ana"), enter("ben")

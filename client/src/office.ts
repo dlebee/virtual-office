@@ -165,7 +165,7 @@ export function leave() {
   me.value = myself.value = notice.value = ''
 }
 
-const GOING = ['desk', 'spot', 'back', 'hallway', 'open-shared', 'add-spot']
+const GOING = ['desk', 'department', 'spot', 'back', 'hallway', 'open-shared', 'add-spot']
 let onGo: (() => void) | undefined
 export const watchGoing = (watch: typeof onGo) => { onGo = watch }
 
@@ -180,6 +180,9 @@ export function go(place: string, seat?: number) {
   send({ type: place.includes('/desk-') ? 'desk' : 'spot', place, seat })
 }
 export const goBack = () => send({ type: 'back' })
+/** Moves us to a free desk in another of our departments. The one we had is free then. */
+export const sitIn = (team: string) => send({ type: 'department', team })
+export const belong = (team: string, also: string[]) => link?.belong(team, also)
 export const giveUpDesk = () => send({ type: 'hallway' })
 /** At their own desk, and not somewhere around it. */
 export const isAtDesk = (person?: Person) => !!person?.desk && !person.spot && !person.at

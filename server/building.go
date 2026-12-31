@@ -211,13 +211,33 @@ func (b *Building) giveDesk(person *Person) {
 		return
 	}
 	for _, team := range person.teams() {
-		desks, _, err := b.area(team)
-		for n := 1; err == nil && n <= desks; n++ {
-			if b.takeDesk(person, fmt.Sprintf("%s/desk-%d", team, n)) == nil {
-				return
-			}
+		if b.deskIn(person, team) {
+			return
 		}
 	}
+}
+
+// deskIn takes the first free desk of a department.
+func (b *Building) deskIn(person *Person, team string) bool {
+	desks, _, err := b.area(team)
+	for n := 1; err == nil && n <= desks; n++ {
+		if b.takeDesk(person, fmt.Sprintf("%s/desk-%d", team, n)) == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// sitIn moves somebody to a desk in another department. Everybody chooses theirs. They have one at a time, so the other is free then.
+func (b *Building) sitIn(person *Person, team string) error {
+	if strings.HasPrefix(person.Desk, team+"/") {
+		b.back(person)
+		return nil
+	}
+	if !b.deskIn(person, team) {
+		return errors.New("every desk there is taken")
+	}
+	return nil
 }
 
 func (b *Building) joinSpot(person *Person, spot string) error {

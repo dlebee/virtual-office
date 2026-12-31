@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml"
@@ -227,3 +228,20 @@ func (c *Config) check() error {
 }
 
 func validSize(size int) bool { return size >= 2 && size <= 12 }
+
+// others checks the departments of somebody, and gives those besides the main one, each once.
+func (c *Config) others(main string, also []string) ([]string, error) {
+	others := []string{}
+	for _, team := range append([]string{main}, also...) {
+		if team == "" {
+			continue
+		}
+		if !slices.ContainsFunc(c.Teams, func(t Team) bool { return t.ID == team }) {
+			return nil, errors.New("that department does not exist anymore")
+		}
+		if team != main && !slices.Contains(others, team) {
+			others = append(others, team)
+		}
+	}
+	return others, nil
+}

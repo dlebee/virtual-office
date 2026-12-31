@@ -9,6 +9,8 @@ type Request =
   | { type: 'join-livekit'; place: string }
   | { type: 'desk' | 'spot'; place: string; seat?: number }
   | { type: 'rest'; area: string; at: Offset }
+  | { type: 'department'; team: string }
+  | { type: 'departments'; team: string; also: string[] }
   | { type: 'back' | 'hallway' | 'open-shared' }
   | { type: 'add-spot'; area: string; name: string; size: number; minutes: number }
   | { type: 'remove-spot'; place: string }
@@ -49,7 +51,7 @@ export class Link {
   private socket?: WebSocket
   private closed = false
   private readonly session: Session
-  private readonly who: Who
+  private who: Who
   private readonly on: Handlers
 
   constructor(session: Session, who: Who, on: Handlers) {
@@ -94,6 +96,12 @@ export class Link {
 
   send(request: Request) {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(request))
+  }
+
+  /** Says it again after a lost connection, too. */
+  belong(team: string, also: string[]) {
+    this.who = { ...this.who, team, also }
+    this.send({ type: 'departments', team, also })
   }
 
   close() {

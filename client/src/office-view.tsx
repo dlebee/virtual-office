@@ -4,6 +4,7 @@ import { looksOf } from './avatars'
 import { directChannel, show, shown, unread, unreadCount } from './chat'
 import { ChatPanel } from './chat-panel'
 import { DeviceMenu, IconButton, Popup } from './controls'
+import { DepartmentPicker } from './departments'
 import { onScreen, sideBySide } from './desktop'
 import type { Kind } from './devices'
 import { profile, saveProfile } from './door'
@@ -11,7 +12,7 @@ import { Extensions } from './extensions/panel'
 import { Face, LookPicker } from './face'
 import { GuestList } from './guests'
 import { Card, MeetingGrid } from './meeting'
-import { offer, joinLiveKit, switchProvider, openMeet, useMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, rest, me, microphone, notice, myself, openShared, removeSpot, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
+import { belong, sitIn, offer, joinLiveKit, switchProvider, openMeet, useMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, rest, me, microphone, notice, myself, openShared, removeSpot, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
 import { areaAt, toOffset, areaName, fromOffset, layOut, type Plan, sizeName, spotName, standing } from './plan'
 import { JUMP, keys, watchReactions } from './reactions'
 import { Scene, type MapTarget, type Sign } from './scene'
@@ -98,7 +99,7 @@ function Pin({ scene, id, text }: { scene: Scene; id: string; text: string }) {
 }
 
 /** Everybody who is connected. Clicking somebody shows what to do with them. */
-function People({ config, plan, looks, change, choose }: { config: Config; plan: Plan; looks: ReturnType<typeof looksOf>; change: () => void; choose: (person: string) => void }) {
+function People({ config, plan, looks, change, choose, belong }: { config: Config; plan: Plan; looks: ReturnType<typeof looksOf>; change: () => void; belong: () => void; choose: (person: string) => void }) {
   const people = [...state.value!.people].sort((a, b) => Number(b.id === me.value) - Number(a.id === me.value) || a.name.localeCompare(b.name))
   return (
     <div class="people" role="group" aria-label="People">
@@ -107,14 +108,28 @@ function People({ config, plan, looks, change, choose }: { config: Config; plan:
         const spot = plan.spots.find((s) => s.id === p.spot)
         const where = spot ? spotName(spot) : areaName(config, p.area)
         const count = unread.value[directChannel(myself.value, p.user)]
-        return (
+        const teams = (config.teams ?? []).filter((t) => t.id === p.team || p.also?.includes(t.id)).sort((a, b) => Number(b.id === p.team) - Number(a.id === p.team))
+        const card = (
           <button key={p.id} data-person={p.name} aria-label={mine ? 'Change your avatar' : `${p.name}, ${p.away ? 'away' : 'online'}, ${where}${count ? `, ${count} new` : ''}`}
             title={mine ? 'Change your avatar' : p.name} onClick={() => (mine ? change() : choose(p.id))}>
             <Face {...looks.get(p.id)!} away={p.away} />
             {!!count && <b class="count">{count}</b>}
             <span>{mine ? 'You' : p.name}</span>
-            <small>{spot ? `💬 ${where}` : where}</small>
+            {!(mine && !spot && teams.some((t) => t.id === p.area)) && <small>{spot ? `💬 ${where}` : where}</small>}
           </button>
+        )
+        if (!mine || !config.teams?.length) return card
+        return (
+          <div key={p.id} class="me">
+            {card}
+            <span class="departments" role="group" aria-label="Your departments">
+              {teams.map((t) => {
+                const here = areaOf(p.desk) === t.id
+                return <button key={t.id} aria-pressed={here} title={here ? `Your desk is in ${t.name}` : `Move to a desk in ${t.name}`} onClick={() => (here ? goBack() : sitIn(t.id))}>{t.name}</button>
+              })}
+              <button class="more" aria-label="Choose your departments" title="Choose your departments" onClick={belong}>{teams.length ? '+' : 'Departments +'}</button>
+            </span>
+          </div>
         )
       })}
     </div>
@@ -133,7 +148,7 @@ export function OfficeView({ session }: { session: Session }) {
   const [chosen, setChosen] = useState('') // whom to do something with
   const [following, setFollowing] = useState('')
   const [reacting, setReacting] = useState(false)
-  const [popup, setPopup] = useState<Kind | 'places' | 'meeting' | 'avatar' | 'guests'>()
+  const [popup, setPopup] = useState<Kind | 'places' | 'meeting' | 'avatar' | 'guests' | 'departments'>()
   const now = state.value
   const layout = JSON.stringify([now?.shared ?? [], (now?.extra ?? []).map((s) => ({ ...s, until: 0 }))]) // only when it looks different
   const plan = useMemo(() => layOut(config, ...(JSON.parse(layout) as [string[], ExtraSpot[]])), [config, layout])
@@ -344,10 +359,17 @@ export function OfficeView({ session }: { session: Session }) {
         {inGrid && now && <MeetingGrid looks={looks} people={inMeeting} />}
         <div class="top">
           <h1>{config.company}</h1>
-          {mine && <People config={config} plan={plan} looks={looks} change={open('avatar')} choose={setChosen} />}
+          {mine && <People config={config} plan={plan} looks={looks} change={open('avatar')} belong={open('departments')} choose={setChosen} />}
           {popup === 'avatar' && mine && (
             <Popup label="Your avatar" close={close}>
               <LookPicker look={mine} shown={looks.get(mine.id)!} picked={({ avatar, color }) => { saveProfile({ ...profile(), avatar, color }); wear({ avatar, color }) }} />
+              <button onClick={close}>Done</button>
+            </Popup>
+          )}
+          {popup === 'departments' && mine && (
+            <Popup label="Your departments" wide close={close}>
+              <DepartmentPicker config={config} mine={{ team: mine.team, also: mine.also ?? [] }} picked={({ team, also }) => { saveProfile({ ...profile(), team, also }); belong(team, also) }} />
+              <small>You have one desk at a time. Switch under your name: the desk you leave is free for others.</small>
               <button onClick={close}>Done</button>
             </Popup>
           )}

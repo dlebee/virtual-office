@@ -232,17 +232,9 @@ func (s *Server) join(l *link, hello request) error {
 	if hello.Avatar != "" && !validAvatar.MatchString(hello.Avatar) || !validColor.MatchString(hello.Color) {
 		return errNoAvatar
 	}
-	also := []string{}
-	for _, team := range append([]string{hello.Team}, hello.Also...) {
-		if team == "" {
-			continue
-		}
-		if !slices.ContainsFunc(s.config.Teams, func(t Team) bool { return t.ID == team }) {
-			return errors.New("that department does not exist anymore")
-		}
-		if team != hello.Team && !slices.Contains(also, team) {
-			also = append(also, team)
-		}
+	also, err := s.config.others(hello.Team, hello.Also)
+	if err != nil {
+		return err
 	}
 
 	s.mu.Lock()
@@ -331,6 +323,14 @@ func (s *Server) handle(l *link, req request) {
 		}
 	case "desk":
 		err = s.building.takeDesk(l.person, req.Place)
+	case "department":
+		err = s.building.sitIn(l.person, req.Team)
+	case "departments":
+		var also []string
+		if also, err = s.config.others(req.Team, req.Also); err == nil {
+			l.person.Team, l.person.Also = req.Team, also
+			s.building.giveDesk(l.person)
+		}
 	case "spot":
 		err = s.building.joinSeat(l.person, req.Place, req.Seat)
 	case "rest":
