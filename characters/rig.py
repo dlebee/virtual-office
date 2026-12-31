@@ -310,7 +310,7 @@ def finish(c, body, x, y):
 
 SHOTS = [('Idle', 0), ('Walk', .25), ('Run', .25), ('Run', .5), ('Sit', 0), ('SitWork', .04), ('SitWork', .04), ('Work', .04), ('Work', .04),
          ('Sit', 0), ('Sit', 0), ('Clap', .25), ('Cheer', .5), ('Jump', .5)]
-STAGE = [None] * 4 + ['desk', 'desk', 'desk', 'desk-standing', 'desk-standing', 'table-2', 'bench', None, None, None]
+STAGE = [None] * 4 + ['desk', 'desk', 'desk', 'desk up', 'desk up', 'table-2', 'bench', None, None, None]
 FROM = {5: (-3.6, -.6, 2.2), 7: (-3.6, -.6, 2.2), 6: (1.6, -4.0, 3.2), 8: (1.6, -4.0, 3.2), 4: (3.4, -1.2, 1.7), 9: (3.4, -1.2, 1.7), 10: (3.4, -1.2, 1.7)}
 
 
@@ -328,13 +328,19 @@ def sheet(made, stage_floor):
         if o.name.endswith(' label'):
             o.hide_render = True
     props = {}
-    for kind, at in {'desk': (0, -AWAY, 0), 'desk-standing': (0, -AWAY, 0), 'table-2': (0, -1.05, .045), 'bench': (0, .02, 0)}.items():
-        before = set(bpy.data.objects)
-        bpy.ops.import_scene.gltf(filepath=os.path.join(OUT, '../../map/props', f'{kind}.glb'))
-        props[kind] = [o for o in bpy.data.objects if o not in before]
-        for o in props[kind]:
-            if not o.parent:
-                o.location, o.rotation_mode, o.rotation_euler = at, 'XYZ', (0, 0, pi / 2 if kind == 'table-2' else 0)
+    # Standing, the platform is under the feet, and all of it is that much lower: see ../map/props/build.py.
+    stages = {'desk': [('desk', (0, -AWAY, 0), 0), ('desk-top', (0, -AWAY, 0), 0), ('desk-chair', (0, .14, 0), 0)],
+              'desk up': [('desk', (0, -AWAY, -.2), 0), ('desk-top', (0, -AWAY, RAISED - DESK), 0), ('desk-chair', (.98, .1, -.2), -.75), ('desk-mat', (0, 0, -.2), 0)],
+              'table-2': [('table-2', (0, -1.05, .045), pi / 2)], 'bench': [('bench', (0, .02, 0), 0)]}
+    for stage, parts in stages.items():
+        props[stage] = []
+        for kind, at, turn in parts:
+            before = set(bpy.data.objects)
+            bpy.ops.import_scene.gltf(filepath=os.path.join(OUT, '../../map/props', f'{kind}.glb'))
+            for o in [o for o in bpy.data.objects if o not in before]:
+                props[stage].append(o)
+                if not o.parent:
+                    o.location, o.rotation_mode, o.rotation_euler = at, 'XYZ', (0, 0, turn)
     camera = bpy.data.objects.new('Check', bpy.data.cameras.new('Check'))
     scene.collection.objects.link(camera)
     camera.data.lens = 58

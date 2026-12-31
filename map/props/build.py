@@ -1,9 +1,11 @@
-"""Makes the furniture people sit and work at: desk, desk-standing, table-2/3/4 and bench. The other props come from ../build.py.
+"""Makes the furniture people sit and work at: the desk in its parts, table-2/3/4 and bench. The other props come from ../build.py.
 
   /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python build.py
 
 It borrows the shapes and paints of ../build.py, and changes nothing there. Every seat is SEAT high once it stands in the app.
 Who works at a desk is at y AWAY, looking along -y, sitting or standing. These numbers are also in ../../characters/rig.py.
+Every desk is electric. The app moves its parts (client/src/desks.ts): the top goes from DESK up to MAT + RAISED, the mat below
+the chair comes up as a platform MAT high, as our people have short legs, and the chair rolls aside.
 """
 import os
 import sys
@@ -13,7 +15,7 @@ source = open(f'{PROPS}/../build.py').read()
 exec(compile(source[:source.index('def desk():')].replace('os.path.dirname(os.path.abspath(__file__))', repr(os.path.join(PROPS, '..'))), 'map', 'exec'))
 
 SEAT, RUG = .45, .045  # the app puts the tables on a rug of this height, the people beside it on the floor
-DESK, RAISED, AWAY, KEYS = .68, .75, .85, .36
+DESK, RAISED, AWAY, KEYS, MAT = .68, .75, .85, .36, .2  # RAISED is above the feet of who stands
 
 
 def chair(p, x, y, turn):
@@ -41,34 +43,42 @@ def on_top(p, z):
 
 
 def desk():
+    """What stays where it is: the feet, the outer legs and the drawers."""
     p = Prop('desk')
-    p.box((2, .9, .08), (0, 0, DESK - .04), WOOD, .035)
-    for x in (-.86, .86):
-        for y in (-.32, .32):
-            p.turned([(.03, 0), (.045, .6)], (x, y, 0), DARK, 10)
-    p.box((1.7, .05, .36), (0, -.36, .42), WHITE, .02)  # carries the name
-    p.box((.44, .6, .5), (-.66, .06, .33), WHITE, .035)
-    for z in (.22, .44):
-        p.box((.36, .03, .16), (-.66, .37, z), 'shell', .012)
-        p.box((.1, .03, .025), (-.66, .39, z), GOLD, .01)
-    on_top(p, DESK)
-    chair(p, 0, AWAY + .14, 0)
+    for x in (-.84, .84):
+        p.box((.13, .84, .05), (x, 0, .03), INK, .02)
+        p.box((.13, .15, .44), (x, 0, .26), WHITE, .02)
+    p.box((.4, .56, .44), (-.54, .08, .29), WHITE, .035)
+    for z in (.19, .38):
+        p.box((.33, .03, .14), (-.54, .37, z), 'shell', .012)
+        p.box((.1, .03, .025), (-.54, .39, z), GOLD, .01)
     return p.done()
 
 
-def desk_standing():
-    p = Prop('desk-standing')
-    p.box((2, .9, .08), (0, 0, RAISED - .04), WOOD, .035)
-    for x in (-.78, .78):
-        p.box((.12, .84, .05), (x, 0, .03), INK, .02)
-        p.box((.13, .15, .42), (x, 0, .25), WHITE, .02)
-        p.box((.09, .10, .34), (x, 0, .53), '#c9ccd2', .012)
-    p.box((1.6, .07, .05), (0, 0, .64), INK, .015)
-    p.box((1.7, .05, .36), (0, -.36, .49), WHITE, .02)  # carries the name
-    p.box((.12, .03, .035), (.42, .43, .655), INK, .01)  # up and down
-    p.box((.04, .02, .016), (.42, .447, .655), GOLD, .005)
-    on_top(p, RAISED)
-    chair(p, .98, AWAY + .10, -.75)
+def desk_top():
+    """What goes up and down. The inner legs are as long as they get, and stand in the outer ones."""
+    p = Prop('desk-top')
+    p.box((2, .9, .08), (0, 0, DESK - .04), WOOD, .035)
+    p.box((1.76, .07, .05), (0, 0, DESK - .1), INK, .015)
+    for x in (-.84, .84):
+        p.box((.085, .10, .54), (x, 0, DESK - .35), '#c9ccd2', .012)
+    p.box((1.6, .05, .34), (0, -.36, DESK - .25), WHITE, .02)  # carries the name
+    p.box((.12, .03, .035), (.42, .43, DESK - .095), INK, .01)  # up and down
+    p.box((.04, .02, .016), (.42, .447, DESK - .095), GOLD, .005)
+    on_top(p, DESK)
+    return p.done()
+
+
+def desk_chair():
+    p = Prop('desk-chair')
+    chair(p, 0, 0, 0)
+    return p.done()
+
+
+def desk_mat():
+    p = Prop('desk-mat')
+    p.box((.72, .6, MAT - .03), (0, 0, (MAT - .03) / 2), WOOD, .03)
+    p.box((.66, .54, .03), (0, 0, MAT - .015), 'shell', .012)
     return p.done()
 
 
@@ -105,7 +115,7 @@ def bench():
 
 bpy.ops.object.select_all(action='SELECT')
 bpy.ops.object.delete()
-for o in (desk(), desk_standing(), table(2), table(3), table(4), bench()):
+for o in (desk(), desk_top(), desk_chair(), desk_mat(), table(2), table(3), table(4), bench()):
     bpy.ops.object.select_all(action='DESELECT')
     o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=f'{PROPS}/{o.name}.glb', use_selection=True, export_yup=True, export_animations=False, export_texcoords=False)

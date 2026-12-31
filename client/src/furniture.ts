@@ -5,7 +5,6 @@ import type { Path, Rect } from './scenery'
 export type Placed = { kind: string; x: number; z: number; y?: number; turn: number; size: number; color?: string }
 
 const files = import.meta.glob('./props/*.glb', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
-export const hasModel = (kind: string) => `./props/${kind}.glb` in files
 const FLAT = ['meadow'] // no shadow
 
 /** A model as one or two shapes, so it takes one or two pictures: what gets the colour of its area, and the rest. */
@@ -43,6 +42,19 @@ async function read(kind: string): Promise<Model> {
 // Two that are the same: one that is used with and without colors of its own is prepared again for every picture.
 const [plain, tintable] = [0, 1].map(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 }))
 
+const matrixOf = ({ x, y = 0, z, turn, size }: Placed) => new THREE.Matrix4().makeRotationY(turn).scale(new THREE.Vector3(size, size, size)).setPosition(x, y, z)
+
+/** Moves some of what `furnish` put there to where it is now. */
+export function replace(group: THREE.Group, these: Set<Placed>) {
+  for (const all of group.children as THREE.InstancedMesh[]) {
+    (all.userData.placed as Placed[]).forEach((p, n) => {
+      if (!these.has(p)) return
+      all.setMatrixAt(n, matrixOf(p))
+      all.instanceMatrix.needsUpdate = true
+    })
+  }
+}
+
 /** Puts these in the group, instead of what was there. */
 export async function furnish(group: THREE.Group, placed: Placed[]) {
   const turn = group.userData.turn = (group.userData.turn ?? 0) + 1
@@ -51,15 +63,16 @@ export async function furnish(group: THREE.Group, placed: Placed[]) {
   if (group.userData.turn !== turn) return // there are newer ones
   for (const old of group.children as THREE.InstancedMesh[]) old.dispose()
   group.clear()
-  const [up, spin, matrix, color] = [new THREE.Vector3(0, 1, 0), new THREE.Quaternion(), new THREE.Matrix4(), new THREE.Color()]
+  const color = new THREE.Color()
   kinds.forEach((kind, i) => {
     const these = placed.filter((p) => p.kind === kind)
     for (const { shape, tinted } of models[i]) {
       const all = new THREE.InstancedMesh(shape, tinted ? tintable : plain, these.length)
       all.castShadow = !FLAT.includes(kind)
       all.receiveShadow = true
+      all.userData.placed = these
       these.forEach((p, n) => {
-        all.setMatrixAt(n, matrix.compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), spin.setFromAxisAngle(up, p.turn), new THREE.Vector3(p.size, p.size, p.size)))
+        all.setMatrixAt(n, matrixOf(p))
         if (tinted) all.setColorAt(n, color.set(p.color ?? 0xfaf7f0))
       })
       group.add(all)

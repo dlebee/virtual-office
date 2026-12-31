@@ -60,8 +60,9 @@ await finish(async () => {
 
   // Jumping.
   const before = await place(me)
+  const jumps = Promise.all([moves(me, 'Jump'), moves(ben, 'Jump')]) // it is short: we look before it begins
   await me.keyboard.press('Space')
-  await Promise.all([moves(me, 'Jump'), moves(ben, 'Jump')])
+  await jumps
   await Promise.all([moves(me, 'Idle'), moves(ben, 'Idle')])
   near(await place(me), before, 'the jump went somewhere')
 
@@ -88,13 +89,40 @@ await finish(async () => {
   assert.equal(await me.locator('.wheel').count(), 0, 'typing opened a wheel')
   await me.getByRole('button', { name: 'Close chat' }).click()
 
+  // The top of the desk glides, for everybody. This notes how high it is in every picture.
+  const [DOWN, UP] = [0.68, 0.95]
+  const watch = (page) => page.evaluate((desk) => {
+    const { desks } = window.office.scene
+    window.heights = []
+    delete desks.frame
+    const { frame } = desks
+    desks.frame = function (delta) { frame.call(this, delta); window.heights.push(this.topOf(desk)) }
+  }, desk)
+  async function glides(from, to) {
+    for (const page of [me, ben]) {
+      await until(page, `the desk is at ${to}`, (to) => Math.abs(window.heights.at(-1) - to) < 0.001, to)
+      const heights = await page.evaluate(() => window.heights)
+      assert.ok(Math.abs(heights[0] - from) < 0.001, `it began at ${heights[0]} and not ${from}`)
+      assert.ok(heights.some((h) => Math.abs(h - (DOWN + UP) / 2) < 0.1), `nothing in between: ${heights}`)
+      assert.ok(heights.every((h, i) => !i || (h - heights[i - 1]) * Math.sign(to - from) >= 0), 'it went back and forth')
+    }
+    // Whoever works at it is on the platform, or on their chair.
+    for (const page of [me, ben]) await until(page, 'Me is as high as the desk wants', (high) => {
+      const robot = window.office.scene.robots.get(window.office.state.value.people.find((p) => p.name === 'Me').id)
+      return Math.abs(robot.root.children[0].position.y - high) < 0.001 && robot.moves[robot.move].getEffectiveWeight() > 0.99
+    }, to === UP ? 0.2 : 0)
+  }
+  await Promise.all([watch(me), watch(ben)])
   await me.keyboard.press('e')
   await stands(true)
   await Promise.all([moves(me, 'Work'), moves(ben, 'Work')])
+  await glides(DOWN, UP)
   near(await place(ben), seat, 'standing up moved Me')
+  await Promise.all([watch(me), watch(ben)])
   await me.getByRole('button', { name: 'Sit down (E)' }).click()
   await stands(false)
   await Promise.all([moves(me, 'SitWork'), moves(ben, 'SitWork')])
+  await glides(UP, DOWN)
   await me.getByRole('button', { name: 'Stand up (E)' }).click()
   await stands(true)
 
@@ -143,6 +171,16 @@ await finish(async () => {
   await me.keyboard.press('KeyV')
   await until(me, 'the view is from above', () => !window.office.scene.turning && window.office.scene.controls.getPolarAngle() < 0.35)
   await me.screenshot({ path: 'test/view-behind.png' })
+
+  // Whoever comes in later sees it up at once.
+  const eve = await open(browser, site)
+  await signIn(eve)
+  await enter(eve, 'Eve')
+  const high = await eve.evaluate((desk) => window.office.scene.desks.topOf(desk), desk)
+  assert.ok(Math.abs(high - UP) < 0.001, `Eve sees the desk at ${high}`)
+  eve.leaving = true
+  await eve.close()
+  await Promise.all([me, ben].map((page) => until(page, 'Eve left', () => window.office.state.value.people.length === 2)))
 
   // The server restarts.
   for (const page of [me, ben]) page.leaving = true

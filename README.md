@@ -35,7 +35,7 @@ the last person leaves.
 **Offices.** Only the team can enter its office. Anybody can open a shared office, up to the number in the
 configuration.
 
-**Desks.** A desk has one owner, and stays theirs while they are away. E changes between a normal desk and a standing one.
+**Desks.** A desk has one owner, and stays theirs while they are away. Every desk is an electric standing desk: E moves it up or down, with everything on it.
 
 **Chat.** With one person, with an office, with everyone, or at a meeting spot. The chat of a meeting spot is gone
 when everyone leaves.

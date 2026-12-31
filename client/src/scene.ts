@@ -3,7 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Centerpiece, type CenterpieceConfig } from './centerpiece'
 import { type Area, areaAt, fromOffset, isFree, openNear, type Plan, type Point, route, seatAt, seatNear, spotAt, toOffset } from './plan'
 import { bodyOf } from './avatars'
-import { furnish, hasModel, plaza, type Placed, ribbon, slab, tiled, together } from './furniture'
+import { Desks } from './desks'
+import { furnish, plaza, type Placed, ribbon, slab, tiled, together } from './furniture'
 import type { Rect } from './scenery'
 import { areaOf, type Offset } from './types'
 
@@ -29,6 +30,7 @@ const FAR = 30 // units; whoever has to go further by themselves runs
 const STRIDE = 0.3 // units at once, so nobody runs through a thin thing on a slow computer
 const LAG = 0.15 // seconds to get where somebody else just was; more than REPORT, so they never stop in between
 const WHOLE_BODY = ['Jump', 'Dance', 'Spin'] // nobody does these on a chair
+const GETS_UP: Record<string, string> = { Work: 'SitWork', SitWork: 'Work', Idle: 'Sit', Sit: 'Idle' } // and sits down
 const INSTEAD: Record<string, string> = { Run: 'Walk', Work: 'Idle', SitWork: 'Sit' } // for models without these moves
 const REPORT = 100 // ms between telling where we are
 const SETTLE = 500 // ms of standing still on a meeting spot before joining, so crossing one disturbs nobody
@@ -40,8 +42,6 @@ const PERSON = 0.95 // how close two people get
 const PATIENCE = 0.6 // seconds
 const TILTS = [0.28, 0.72, 1.1] // of the view, from straight down: from above, as usual, from low
 const NEAR_SEAT = 1.2 // units; whoever stops this close to a sofa or a bench sits down
-const ON_DESKS = ['lamp', 'books', 'plant', 'cactus', 'duck', 'globe', 'picture', 'headphones', 'rocket', 'blocks']
-const DESK_PLACES = [[-0.74, 0.18], [0.76, 0.2], [-0.72, -0.18]]
 const WOOD = 0xc9a06f
 const INK = 0x1b2a41
 const PAPER = 0xfaf7f0
@@ -88,7 +88,7 @@ function dispose(root: THREE.Object3D) {
   })
 }
 
-type Robot = { root: THREE.Group; mixer?: THREE.AnimationMixer; moves: Record<string, THREE.AnimationAction>; move: string; pose: string; speed: number; running: boolean; acting: string; actsUntil: number; look: string; exact: boolean; nearest: number; stuck: number; path: THREE.Vector3[]; facing: number; place: string; phase: number }
+type Robot = { root: THREE.Group; mixer?: THREE.AnimationMixer; moves: Record<string, THREE.AnimationAction>; move: string; pose: string; speed: number; running: boolean; acting: string; actsUntil: number; look: string; exact: boolean; nearest: number; stuck: number; path: THREE.Vector3[]; facing: number; place: string; phase: number; lift?: number; gliding?: boolean }
 
 /** The building from above. Clicking a desk or a meeting spot reports it. */
 export class Scene {
@@ -110,8 +110,7 @@ export class Scene {
   private targets: THREE.Object3D[] = []
   private plan: Plan = { areas: [], desks: [], spots: [], props: [], solid: [], seats: [], paths: [], court: { w: 0, d: 0, walks: [], alcoves: [], beds: [] } }
   private readonly furniture = new THREE.Group()
-  private readonly desks = new THREE.Group()
-  private desksShown = ''
+  readonly desks = new Desks()
   private readonly grounds = new THREE.Group()
   private robots = new Map<string, Robot>()
   figures: Figure[] = [] // where everybody should be
@@ -149,7 +148,7 @@ export class Scene {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.shadowMap.enabled = true
     this.scene.background = new THREE.Color(0xf3ecdc)
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb09a72, 2), this.building, this.furniture, this.desks, this.grounds, this.signs, this.mark)
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb09a72, 2), this.building, this.furniture, this.desks.group, this.grounds, this.signs, this.mark)
     this.mark.visible = false
     this.mark.position.y = 0.09
     const { sun } = this
@@ -338,23 +337,7 @@ export class Scene {
 
   /** The desks, some of them for standing. */
   showDesks(isStanding: (desk: string) => boolean) {
-    const placed = this.plan.desks.map(({ id, x, z }): Placed => ({
-      kind: isStanding(id) && hasModel('desk-standing') ? 'desk-standing' : 'desk', x, z, turn: 0, size: 1, color: this.plan.areas.find((a) => a.id === areaOf(id))?.color,
-    }))
-    const shown = JSON.stringify(placed)
-    if (shown === this.desksShown) return
-    this.desksShown = shown
-    // Small things on them, always the same for a desk.
-    const things = placed.flatMap(({ x, z, kind, color }, i): Placed[] => {
-      let seed = [...this.plan.desks[i].id].reduce((sum, c) => (Math.imul(sum, 31) + c.charCodeAt(0)) >>> 0, 7)
-      const left = [...ON_DESKS]
-      return DESK_PLACES.slice(0, 2 + (seed % 2)).map(([dx, dz]) => {
-        seed = (Math.imul(seed, 1103515245) + 12345) >>> 0
-        const [thing] = left.splice((seed >>> 8) % left.length, 1)
-        return { kind: `on-${thing}`, x: x + dx, z: z + dz, y: kind === 'desk' ? 0.68 : 0.75, turn: Math.PI + (((seed >>> 16) % 10) - 5) / 12, size: 1.1, color }
-      })
-    })
-    void furnish(this.desks, [...placed, ...things])
+    this.desks.show(this.plan, isStanding)
   }
 
   /** Something to click on, which is not drawn itself. */
@@ -405,14 +388,17 @@ export class Scene {
     dispose(this.signs)
     this.signs.clear()
     this.lettered = NaN
+    const onDesks = new Map<string, THREE.Object3D>()
     for (const { id, x, z } of this.plan.desks) {
       const sign = signs.get(id)
       if (!sign) continue
       const { mesh, width } = lettering(sign.text, 0.25, sign.free ? '#7f9648' : '#1b2a41', 600)
-      if (width > 1.6) mesh.scale.setScalar(1.6 / width)
-      mesh.position.set(x, 0.42, z + 0.47)
+      if (width > 1.5) mesh.scale.setScalar(1.5 / width)
+      mesh.position.set(x, 0.43, z + 0.395)
       this.signs.add(mesh)
+      onDesks.set(id, mesh)
     }
+    this.desks.carry(onDesks)
     for (const { id, x, z, r, look } of this.plan.spots) {
       const sign = signs.get(id)
       if (!sign) continue
@@ -556,6 +542,7 @@ export class Scene {
       if (robot.look !== look) return // changed again already
       robot.root.clear()
       robot.root.add(body)
+      body.position.y = robot.lift ?? 0
       robot.mixer = new THREE.AnimationMixer(body)
       robot.moves = Object.fromEntries(clips.map((clip) => [clip.name, robot.mixer!.clipAction(clip)]))
       robot.move = ''
@@ -798,6 +785,7 @@ export class Scene {
     this.controls.update()
     this.turnWords()
 
+    this.desks.frame(delta)
     for (const robot of this.robots.values()) {
       const { root, path } = robot
       let facing = robot.facing
@@ -816,6 +804,26 @@ export class Scene {
       const acting = performance.now() < robot.actsUntil && robot.moves[robot.acting] && (!walking || robot.acting === 'Jump')
       let move = acting ? (!walking && robot.pose.startsWith('Sit') ? this.seated(robot, robot.acting) : robot.acting) : walking ? (robot.running ? 'Run' : 'Walk') : robot.pose
       if (!robot.moves[move]) move = INSTEAD[move] ?? move
+      // At a desk that moves they get up or sit down as fast as it does, with their hands on it.
+      const under = this.desks.under(root.position)
+      const high = under?.high ?? 0
+      robot.lift = robot.lift === undefined ? high : robot.lift + Math.max(-delta, Math.min(delta, high - robot.lift))
+      if (root.children[0]) root.children[0].position.y = robot.lift
+      const other = under?.moves && !walking && !acting ? robot.moves[GETS_UP[move] ?? ''] : undefined
+      if (other && robot.moves[move]) {
+        if (robot.move !== move && robot.moves[robot.move] !== other) robot.moves[robot.move]?.fadeOut(0.2)
+        robot.move = move
+        robot.gliding = true
+        const seated = move.startsWith('Sit') ? 1 - under!.up : under!.up
+        for (const [action, weight] of [[robot.moves[move], seated], [other, 1 - seated]] as const) {
+          action.enabled = true
+          action.setEffectiveTimeScale(1).setEffectiveWeight(weight).play()
+        }
+      } else if (robot.gliding) {
+        robot.gliding = false
+        robot.moves[GETS_UP[robot.move] ?? '']?.stop()
+        robot.moves[robot.move]?.setEffectiveWeight(1)
+      }
       if (move !== robot.move && robot.moves[move]) {
         robot.moves[robot.move]?.fadeOut(0.2)
         robot.moves[move].reset().fadeIn(robot.move ? 0.2 : 0).play()
@@ -857,7 +865,7 @@ export class Scene {
     for (const [id, card] of this.cards) {
       const robot = this.robots.get(id)
       if (!robot) { card.style.visibility = 'hidden'; continue }
-      at.copy(robot.root.position).setY(1.95)
+      at.copy(robot.root.position).setY(1.95 + (robot.lift ?? 0))
       const far = at.distanceTo(this.camera.position)
       at.project(this.camera)
       card.style.visibility = at.z < 1 ? 'visible' : 'hidden'
