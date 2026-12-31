@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/coder/websocket"
@@ -51,13 +52,15 @@ func (s *Server) liveAsRobot(ctx context.Context, l *link, owner string) {
 		case <-ctx.Done():
 			return
 		case data := <-l.out:
-			var heard struct{ Type, Kind, From, Person, Reaction, Spot string }
+			var heard struct{ Type, Kind, From, Person, Reaction, Spot, Meet string }
 			if json.Unmarshal(data, &heard) != nil {
 				continue
 			}
 			switch {
 			case heard.Type == "react" && heard.Person == owner:
 				s.handle(l, request{Type: "react", Reaction: heard.Reaction})
+			case heard.Type == "call" && heard.Meet != "":
+				slog.Info("the robot is at a Google Meet", "code", heard.Meet) // so whoever tests can send somebody there
 			case heard.Type == "invite":
 				s.handle(l, request{Type: "spot", Place: heard.Spot})
 			case heard.Type == "ghost" && heard.Kind == "ask":
