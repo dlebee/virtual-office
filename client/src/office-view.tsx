@@ -7,6 +7,7 @@ import { DeviceMenu, IconButton, Popup } from './controls'
 import { onScreen, sideBySide } from './desktop'
 import type { Kind } from './devices'
 import { profile, saveProfile } from './door'
+import { Extensions } from './extensions/panel'
 import { Face, LookPicker } from './face'
 import { GuestList } from './guests'
 import { Card, MeetingGrid } from './meeting'
@@ -124,6 +125,7 @@ export function OfficeView({ session }: { session: Session }) {
   const { config } = session
   const host = useRef<HTMLDivElement>(null)
   const [scene, setScene] = useState<Scene>()
+  const [board, setBoard] = useState('')
   const [chosen, setChosen] = useState('') // whom to do something with
   const [following, setFollowing] = useState('')
   const [reacting, setReacting] = useState(false)
@@ -147,7 +149,8 @@ export function OfficeView({ session }: { session: Session }) {
   useEffect(() => {
     const made = new Scene(host.current!, (place) => {
       const [kind, id] = place.split('/')
-      if (kind !== 'person') go(place)
+      if (kind === 'board') setBoard(place.slice(6))
+      else if (kind !== 'person') go(place)
       else if (id !== me.value) setChosen(id)
     })
     made.scrolled = scrolled
@@ -282,6 +285,8 @@ export function OfficeView({ session }: { session: Session }) {
     <div class={`office ${shown.value ? 'chatting' : ''}`}>
       <main>
         <div ref={host} class="scene" />
+        {scene && myself.value && <Extensions key={myself.value} scene={scene} office={JSON.stringify([session.server, myself.value])}
+          selected={board} open={setBoard} shared={plan.boards} />}
         {!inGrid && <div class="cards">{scene && now?.people.map((p) => <Card key={p.id} scene={scene} person={p} video={!inGrid && inMeeting.includes(p)} />)}
           {scene && plan.spots.map((spot) => {
             const there = now?.people.filter((p) => p.spot === spot.id).length ?? 0

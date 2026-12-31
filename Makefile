@@ -43,4 +43,4 @@ test-linux: client-for-desktop
 # Opens windows of the test app, and takes some minutes
 test-desktop: client-for-desktop
 	TAGS=drive ARCHS=$$(go env GOARCH) desktop/package-mac.sh
-	cd desktop && go vet ./... && go test ./... && node test/desktop.mjs && node test/encryption.mjs && node test/google.mjs
+	cd desktop && go vet ./... && go test ./... && node test/boards.mjs && node test/desktop.mjs && node test/encryption.mjs && node test/google.mjs

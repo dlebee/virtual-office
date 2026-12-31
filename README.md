@@ -9,6 +9,8 @@ It is an experiment, and "3d virtual office" is only a code name.
   Chromium, as the WebKit of Ubuntu and Debian has no calls.
 - `deploy/`: how to host the server.
 
+See [Boards in the office](BOARDS.md) for personal and shared 3D boards, Pocket Gecko and GitHub extensions.
+
 ## Start it
 
 ```sh

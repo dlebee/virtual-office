@@ -37,6 +37,9 @@ const configs = {
   odd: office([team(0, 6, []), team(1, 2, [2, 4, 3]), team(2, 12, [8, 12])], common([2, 2, 2, 2, 2, 2])),
 }
 
+const boards = ['square-nw', 'square-ne', 'square-sw', 'square-se'].map(place => ({ place, source: 'pocket-gecko', tokens: ['spacecoin-2', 'creditcoin-2'] }))
+for (const [name, config] of Object.entries(configs)) configs[name + ' with boards'] = { ...config, boards }
+
 let bad = 0
 for (const [name, config] of Object.entries(configs)) {
   const many = Array.from({ length: config.sharedOffices.max }, (_, i) => `shared-${i + 1}`)
@@ -90,6 +93,13 @@ for (const [name, config] of Object.entries(configs)) {
     plan.spots.forEach((a, i) => plan.spots.slice(i + 1).forEach((b) => { if (a.rug && b.rug ? Math.abs(a.rug.x - b.rug.x) < a.rug.w && Math.abs(a.rug.z - b.rug.z) < (a.rug.d + b.rug.d) / 2 : a.rug ? toRect(a.rug, b.x, b.z) < b.r : b.rug ? toRect(b.rug, a.x, a.z) < a.r : Math.hypot(a.x - b.x, a.z - b.z) < a.r + b.r) wrong(a.id, 'is on', b.id) }))
     for (const s of plan.spots) for (const a of areas) if (a.id !== s.id.split('/')[0] && toRect(a, s.x, s.z) < (s.rug ? 0 : s.r)) wrong(s.id, 'is on', a.id)
     const props = plan.props.flatMap((p) => solidOf([p]).map((o) => ({ ...o, id: p.kind })))
+    if (plan.boards.length !== (config.boards?.length ?? 0)) wrong('missing shared boards')
+    if (!plain.boards.every(has(plan.boards))) wrong('boards moved')
+    for (const { place, x, z } of plan.boards) {
+      if (!court.beds.some(b => Math.abs(x - b.x) <= b.w / 2 - 0.56 && Math.abs(z - b.z) <= b.d / 2 - 0.56)) wrong(place, 'outside the garden')
+      if (props.some(o => Math.hypot(x - o.x, z - o.z) < o.r + 0.56)) wrong(place, 'overlaps furniture')
+      props.push({ id: place, x, z, r: 0.56 })
+    }
     for (const o of props) {
       if (outside(o, o.r)) wrong(o.id, 'is over the edge')
       for (const n of names) if (toRect(n, o.x, o.z) < o.r) wrong(o.id, 'is on', n.id)
