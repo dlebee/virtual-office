@@ -17,7 +17,12 @@ def paint(code):
         return x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4
     m = bpy.data.materials.new(code)
     m.use_nodes = True
-    m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = [linear(1), linear(3), linear(5), 1]
+    bsdf = m.node_tree.nodes['Principled BSDF']
+    color = [linear(1), linear(3), linear(5), 1]
+    bsdf.inputs['Base Color'].default_value = color
+    # Some light of its own, so that the colors of a brand stay what they are on the side away from the sun.
+    bsdf.inputs['Emission Color'].default_value = color
+    bsdf.inputs['Emission Strength'].default_value = 0.45
     return m
 
 
@@ -31,8 +36,8 @@ def finish(o, code, soft=0.0):
     o.modifiers.new('flat', 'WEIGHTED_NORMAL')
 
 
-def solid(outline, thick, code, soft):
-    """A flat outline (x, up), made thick."""
+def solid(outline, thick, code, soft, turn=0.0, out=0.0):
+    """A flat outline (x, up), made thick. Then turned, and moved out to the side it looks at."""
     n = len(outline)
     verts = [(x, y, z) for y in (-thick / 2, thick / 2) for x, z in outline]
     faces = [tuple(range(n))[::-1], tuple(range(n, 2 * n))] + [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
@@ -47,6 +52,8 @@ def solid(outline, thick, code, soft):
     bpy.ops.mesh.normals_make_consistent()
     bpy.ops.object.mode_set(mode='OBJECT')
     o.select_set(False)
+    o.rotation_euler = (0, 0, turn)
+    o.location = (out * math.sin(turn), -out * math.cos(turn), 0)
     finish(o, code, soft)
 
 
@@ -62,28 +69,36 @@ def save(name):
     bpy.ops.export_scene.gltf(filepath=f'{out}/{name}.glb', export_format='GLB', export_apply=True, export_yup=True)
 
 
-# Creditcoin: 200 wide, with its middle at 100, 100. The ring is open from -30 to 30 degrees.
+# Creditcoin: the coin of its brand kit, https://docs.ctcchain.org/brand-kit. The disc is 90.9 where the symbol is 54.5.
+# The ring is open from -30 to 30 degrees. The symbol is on both sides, so that nobody sees it mirrored.
 bpy.ops.wm.read_factory_settings(use_empty=True)
-turn = [math.radians(30 + 300 * i / 72) for i in range(73)]
-wide, narrow = 54.5 / 54.5, 43.6 / 54.5
-solid([(wide * math.cos(a), wide * math.sin(a)) for a in turn] + [(narrow * math.cos(a), narrow * math.sin(a)) for a in turn[::-1]], 0.24, '#ffffff', 0.025)
+THICK = 0.3
+bpy.ops.mesh.primitive_cylinder_add(radius=90.9 / 54.5, depth=THICK, vertices=96, rotation=(math.pi / 2, 0, 0))
+finish(bpy.context.object, '#282a2c', 0.04)
+arc = [math.radians(30 + 300 * i / 72) for i in range(73)]
+narrow = 43.6 / 54.5
+ring = [(math.cos(a), math.sin(a)) for a in arc] + [(narrow * math.cos(a), narrow * math.sin(a)) for a in arc[::-1]]
 half, r = 5.45 / 54.5, 10.9 / 54.5
 edge = math.asin(half / r)
-solid([(1.0, half), *[(r * math.cos(a), r * math.sin(a)) for a in (edge + (2 * math.pi - 2 * edge) * i / 40 for i in range(41))], (1.0, -half)], 0.24, '#ffffff', 0.025)
+key = [(1.0, half), *[(r * math.cos(a), r * math.sin(a)) for a in (edge + (2 * math.pi - 2 * edge) * i / 40 for i in range(41))], (1.0, -half)]
+for side in (0, math.pi):
+    for outline in (ring, key):
+        solid(outline, 0.1, '#ffffff', 0.012, side, THICK / 2)
 save('creditcoin')
 
-# Gluwa: two cubes and a ball with lines between them. The middle of the drawing is at 60, 65.5.
+# Gluwa: two cubes and a ball with lines between them, measured in https://gluwa.com/resources/meta-image.png.
 bpy.ops.wm.read_factory_settings(use_empty=True)
-at = lambda x, y: ((x - 60) / 48, 0, (65.5 - y) / 48)
-blue, ball, navy, line = at(30, 41), at(91, 18), at(90, 97), '#292751'
+at = lambda x, y: ((x - 385.5) / 117.5, 0, (360.5 - y) / 117.5)
+blue, ball, navy, line = at(301, 362.5), at(466, 280), at(466, 445), '#292751'
 for place, code in ((blue, '#1473ff'), (navy, '#292751')):
-    bpy.ops.mesh.primitive_cube_add(size=32 / 48, location=place)
-    finish(bpy.context.object, code, 0.03)
-bpy.ops.mesh.primitive_uv_sphere_add(radius=17 / 48, location=ball, segments=40, ring_count=24)
+    bpy.ops.mesh.primitive_cube_add(size=66 / 117.5, location=place)
+    finish(bpy.context.object, code, 0.015)
+bpy.ops.mesh.primitive_uv_sphere_add(radius=37 / 117.5, location=ball, segments=40, ring_count=24)
 finish(bpy.context.object, '#67ceff')
-corner = at(30, 97)
+corner = at(301, 445)
+LINE = 0.018 # a little more than in the drawing, to see it from far away
 for a, b in ((blue, ball), (ball, navy), (blue, corner), (corner, navy)):
-    rod(a, b, 0.03, line)
-bpy.ops.mesh.primitive_uv_sphere_add(radius=0.03, location=corner, segments=16, ring_count=8)
+    rod(a, b, LINE, line)
+bpy.ops.mesh.primitive_uv_sphere_add(radius=LINE, location=corner, segments=16, ring_count=8)
 finish(bpy.context.object, line)
 save('gluwa')
