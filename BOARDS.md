@@ -10,7 +10,7 @@ Choose one unused courtyard corner per board from `square-nw`, `square-ne`, `squ
 
 ```yaml
 boards:
-  - { source: pocket-gecko, place: square-nw, tokens: [spacecoin-2, creditcoin-2] }
+  - { source: pocket-gecko, place: square-nw, tokens: [spacecoin-2, creditcoin-2, ethereum, bitcoin] }
 ```
 
 The server advertises up to four boards. Pocket Gecko, which comes with the app, is there at once; people can disable it. Boards from GitHub run code of others, so each person chooses **Review office board** and approves or skips it.

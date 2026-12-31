@@ -7,7 +7,7 @@ import { enter, finish, folder, launch, open, signIn, startOffice } from './setu
 await finish(async () => {
   const config = join(folder, 'boards.yaml')
   for (const name of ['gluwa.glb', 'creditcoin.glb']) copyFileSync('../deploy/gluwa/' + name, join(folder, name))
-  writeFileSync(config, readFileSync('../server/office.yaml', 'utf8') + '\ncenterpiece: { models: [gluwa.glb, creditcoin.glb], hologram: true }\nboards:\n  - { source: pocket-gecko, tokens: [spacecoin-2, creditcoin-2], place: square-nw }\n')
+  writeFileSync(config, readFileSync('../server/office.yaml', 'utf8') + '\ncenterpiece: { models: [gluwa.glb, creditcoin.glb], hologram: true }\nboards:\n  - { source: pocket-gecko, tokens: [spacecoin-2, creditcoin-2, ethereum, bitcoin], place: square-nw }\n')
   const page = await open(await launch(), await startOffice(8200, { env: { OFFICE_CONFIG: config } }))
   page.setDefaultTimeout(7500)
   const calls = []
@@ -21,7 +21,10 @@ await finish(async () => {
   await page.route(/^https:\/\/api\.(coingecko|geckoterminal|exchange\.coinbase)\.com\//, route => {
     const url = route.request().url()
     calls.push(url)
-    const json = url.includes('/search?') ? { coins: [{ id: 'uniswap', symbol: 'UNI', name: 'Uniswap' }, { id: 'creditcoin-2', symbol: 'CTC', name: 'Creditcoin' }] }
+    const native = url.match(/\/coins\/(ethereum|bitcoin)\?/)?.[1]
+    const symbol = native === 'ethereum' ? 'ETH' : 'BTC'
+    const json = native ? { symbol, market_data: { current_price: { usd: native === 'ethereum' ? 2500 : 90000 } }, platforms: {}, tickers: [{ market: { identifier: 'gdax' }, coin_id: native, base: symbol, target: 'USD' }] }
+      : url.includes('/search?') ? { coins: [{ id: 'uniswap', symbol: 'UNI', name: 'Uniswap' }, { id: 'creditcoin-2', symbol: 'CTC', name: 'Creditcoin' }] }
       : url.includes('/coins/creditcoin-2') ? { symbol: 'ctc', market_data: { current_price: { usd: 0.1 } }, platforms: {}, tickers: [{ market: { identifier: 'okex' }, coin_id: 'creditcoin-2', base: 'CTC', target: 'USDT' }] }
       : url.includes('/coins/') ? { symbol: url.includes('spacecoin-2') ? 'space' : 'uni', market_data: { current_price: { usd: 5 } }, platforms: { ethereum: '0xabc' }, tickers: [{ market: { identifier: 'gdax' }, coin_id: url.includes('spacecoin-2') ? 'spacecoin-2' : 'uniswap', base: 'UNI', target: 'USD' }] }
       : url.includes('/tokens/') ? { data: [{ attributes: { address: 'pool' }, relationships: { base_token: { data: { id: 'eth_0xabc' } }, dex: { data: { id: 'Uniswap' } } } }] }
@@ -36,7 +39,9 @@ await finish(async () => {
   await page.waitForFunction(() => window.office.scene.boards.size === 1)
   await click('Extensions')
   await page.getByText(/Office · Pocket Gecko/).click()
-  await page.getByText('DEX · No pool').waitFor()
+  await page.getByText('DEX · No pool').first().waitFor()
+  await page.getByText('ETH $2,500', { exact: true }).waitFor()
+  await page.getByText('BTC $90,000', { exact: true }).waitFor()
   await click('Disable')
   await page.getByText(/Review office board/).waitFor()
   assert.match(await page.evaluate(() => JSON.stringify(localStorage)), /\.off/)
@@ -48,7 +53,9 @@ await finish(async () => {
   await page.getByText('Approve and enable').waitFor()
   assert.equal(calls.length, 0)
   await click('Approve and enable')
-  await page.getByText('DEX · No pool').waitFor()
+  await page.getByText('DEX · No pool').first().waitFor()
+  await page.getByText('ETH $2,500', { exact: true }).waitFor()
+  await page.getByText('BTC $90,000', { exact: true }).waitFor()
   assert.equal(await page.getByText('Move', { exact: true }).count(), 0)
   await page.waitForFunction(() => window.office.scene.centerpiece?.turning.length === 2)
   await page.locator('.extensions td svg').first().waitFor()
