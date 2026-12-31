@@ -1,235 +1,458 @@
-import { corner, decorate, hobby, lounge, type Path, type Prop, type Rect, type Round, type Scenery, resting, type Seat, seatsOf, solidOf } from './scenery'
+import { couch, couchNeeds, fill, type Path, type Prop, type Rect, type Round, type Seat, seatsOf, solidOf, toPath, toRect } from './scenery'
 import { areaOf, type Config, type ExtraSpot, type Offset, type Person } from './types'
 
 export type Point = { x: number; z: number; facing: number }
-export type Area = { id: string; name: string; color: string; kind: 'hall' | 'common' | 'team' | 'shared'; x: number; z: number; w: number; d: number; anchor: Offset }
+/** `label` is where its name begins, and who is inside below that; both are at most `most` wide. */
+export type Area = { id: string; name: string; color: string; kind: 'hall' | 'common' | 'team' | 'shared'; x: number; z: number; w: number; d: number; anchor: Offset; label: Offset & { most: number } }
 export type Desk = { id: string; x: number; z: number }
-export type Spot = { id: string; name: string; x: number; z: number; r: number; size: number }
-export type Plan = { areas: Area[]; desks: Desk[]; spots: Spot[]; scenery: Scenery; hangouts: Prop[]; solid: Round[]; seats: Seat[] }
+/**
+ * A couch in an office, poufs in the courtyard, or stools or a round of sofas in a common area. `turn` is where a couch
+ * looks; people sit at `seats`. `r` is how far it reaches, but a couch is where its `rug` is.
+ */
+export type Spot = { id: string; name: string; x: number; z: number; r: number; size: number; look: 'couch' | 'poufs' | 'stools' | 'sofas'; turn: number; seats: Seat[]; rug?: Rect }
+/** The courtyard, around 0, 0: `w` and `d` to its edge, and the floors in it. */
+export type Court = { w: number; d: number; walks: Rect[]; alcoves: Rect[]; beds: Rect[] }
+/** `props` is everything that stands around, `solid` what nobody walks through, and `paths` what stays free, in the courtyard too. */
+export type Plan = { areas: Area[]; desks: Desk[]; spots: Spot[]; props: Prop[]; solid: Round[]; seats: Seat[]; paths: Path[]; court: Court }
 
-const TEAM_COLORS = ['#5b9bd0', '#7f9648', '#b5483a', '#8a6bb0', '#3f9a93', '#c9783a']
+const TEAM_COLORS = ['#5b9bd0', '#7f9648', '#b5483a', '#8a6bb0', '#3f9a93', '#c9783a', '#4d6fb8', '#c06a92', '#5c9a5f', '#9a7b4f', '#5a8fa8', '#d1903f']
 const SHARED_COLOR = '#e0a93b'
+const COMMON_COLORS = ['#d9806c', '#6fae9b', '#a08ab8']
 const DESK_W = 3.8
 const ROW_D = 4.8
 const SPOT_GAP = 0.8 // between meeting spots in an office
-const PLAZA_GAP = 5.3 // and outside
-const GAP = 12 // between offices, also for what is added to them
-const FRONT = 6.4 // before an office: its name, and who is inside
-const BEHIND = 6.8 // the soft seats of an office
-const EDGE = 7 // of the ground around everything
-const STANDING_W = 9
-const LOUNGE_W = 6.4 // the soft seats of a common area
-const EXTRA_Z = 8 // from the middle of the hallway to the spots people add
-const COMMON_COLORS = ['#d9806c', '#6fae9b', '#a08ab8']
+const COUCH_W = 6.6 // the lounge at the right of an office
+const COUCH_AT = 3.1 // from the right edge to the middle of that
+const RUG = 5.2 // how wide its rug is
+const GAP = 2.4 // between offices
+const NAME = 3.4 // before an area: its name, and who is inside
+const EDGE = 3 // of green around everything
+const LANE = 3 // how wide the paths are, and the smaller ones to each area:
+const LANE_IN = 2.4
+const AVENUE = 2.6 // half of what the ways through the courtyard take
+const INNER = 9 // from the fountain to the meeting places, at least
+const WALK = 3 // between those and the garden in the middle
+const GALLERY = 4 // the way around the courtyard
+const PLAZA = 5.6 // around the fountain
+const ROW_CELL = 8.6 // for each added meeting spot that is not in the courtyard
+const SHAPE = 1.4 // how much wider than deep the map likes to be
 
 export const teamColor = (config: Config, team: string) => {
   const index = (config.teams ?? []).findIndex((t) => t.id === team)
   return index < 0 ? '#8c8371' : TEAM_COLORS[index % TEAM_COLORS.length]
 }
 
+type Sized = Omit<Spot, 'x' | 'z' | 'seats' | 'rug'>
 const seatRadius = (size: number) => Math.max(1.05, (size * 1.4) / (Math.PI * 2))
-const spotRadius = (size: number) => seatRadius(size) + 0.8
-const numbered = (area: string, sizes: number[] | null) =>
-  (sizes ?? []).map((size, i) => ({ id: `${area}/spot-${i + 1}`, name: '', size, r: spotRadius(size) }))
+const groupsOf = (size: number) => Math.max(2, Math.round(size / 3)) // of sofas, with a way in between
+const sofaRadius = (size: number) => (size + groupsOf(size) * 1.3) / (Math.PI * 2) + 0.5
+const spotOf = (id: string, name: string, size: number, look: Spot['look']): Sized => ({ id, name, size, look, turn: 0, r: look === 'sofas' ? sofaRadius(size) + 0.95 : seatRadius(size) + 0.8 })
+const sum = (all: number[]) => all.reduce((a, b) => a + b, 0)
 
-/** From the middle to both sides: 1, 0, 2 for three. */
-const fromMiddle = (count: number) => Array.from({ length: count }, (_, i) => i).sort((a, b) => Math.abs(a - (count - 1) / 2) - Math.abs(b - (count - 1) / 2) || a - b)
+/** Above each other in columns, as many as fit in this depth. */
+function stacked(spots: Sized[], d: number) {
+  const stacks: Sized[][] = []
+  for (const spot of spots) {
+    const last = stacks.at(-1)
+    if (last && sum([...last, spot].map((s) => s.r * 2 + SPOT_GAP)) + 0.8 <= d) last.push(spot)
+    else stacks.push([spot])
+  }
+  return stacks.map((spots) => ({ spots, w: Math.max(...spots.map((s) => s.r)) * 2 + SPOT_GAP }))
+}
 
 /**
- * Lays out the grounds: common areas and small meeting spots along the middle, with the landmark, and rows of offices on
- * both sides. The size follows from what there is. There is room for all shared offices and added meeting spots from the
- * start, so nothing moves when they come and go.
+ * Lays out the map: a courtyard with a fountain and meeting places around it, the areas close around that, and paths
+ * between them. Everybody works it out alone, so it depends on nothing but what the server says. The config decides where
+ * everything is. A shared office that opens and a meeting spot that people add have their places from the start, so nothing
+ * else moves then; but nobody sees those places before, and the map only grows at its edge.
  */
 export function layOut(config: Config, shared: string[], extra: ExtraSpot[]): Plan {
-  type Sized = Omit<Spot, 'x' | 'z'>
-  const teams = config.teams ?? []
   const { sharedOffices } = config
-  const offices = [
-    ...teams.map((t) => ({ kind: 'team' as const, id: t.id, name: t.name, color: teamColor(config, t.id), desks: t.desks, spots: numbered(t.id, t.spots) })),
-    ...Array.from({ length: sharedOffices.max }, (_, i) => ({
-      kind: 'shared' as const, id: `shared-${i + 1}`, name: `Shared ${i + 1}`, color: SHARED_COLOR, desks: sharedOffices.desks, spots: numbered(`shared-${i + 1}`, sharedOffices.spots),
-    })),
-  ].map((o) => {
-    const across = Math.ceil(Math.sqrt(o.desks * 1.3))
-    const tall = o.spots.reduce((sum, s) => sum + s.r * 2 + SPOT_GAP, 1.2)
-    const aside = o.spots.length ? Math.max(...o.spots.map((s) => s.r)) * 2 + SPOT_GAP : 0
-    return { ...o, across, d: Math.max(ROW_D * Math.ceil(o.desks / across) + 2, tall), w: Math.max(12, across * DESK_W + aside + 1) }
-  })
-  const added = (area: string): Sized[] => extra.filter((s) => areaOf(s.id) === area).map((s) => ({ ...s, r: spotRadius(s.size) }))
-
-  // The middle: the small meeting spots in a row, places for more beside the landmark and the entrance, and common areas on both sides.
-  const fixed = numbered('hall', config.hallwaySpots)
-  const fixedW = fixed.reduce((sum, s) => sum + s.r * 2 + PLAZA_GAP, -PLAZA_GAP)
-  const extraAt = (n: number): Offset => ({ x: (n % 2 ? 1 : -1) * (10 + Math.floor(n / 4) * 7.5), z: n % 4 < 2 ? EXTRA_Z : -EXTRA_Z })
-  const plaza = Math.max(9, fixedW / 2, config.extraSpots ? Math.abs(extraAt(config.extraSpots - 1).x) + spotRadius(4) : 0) + 2.4
-  const reach = { [-1]: plaza, 1: plaza } as Record<number, number>
+  const spotsOf = (area: string, sizes: number[] | null, look: (size: number) => Spot['look']) => (sizes ?? []).map((size, i) => spotOf(`${area}/spot-${i + 1}`, '', size, look(size)))
   const commons = (config.commonAreas ?? []).map((c, i) => {
-    const spots = numbered(c.id, c.spots)
-    const [w, d] = [spots.reduce((sum, s) => sum + s.r * 2 + 2.4, 2.4) + LOUNGE_W, Math.max(6, ...spots.map((s) => s.r * 2)) + 4]
-    const side = i % 2 ? 1 : -1
-    const x = side * (reach[side] + w / 2)
-    reach[side] += w + 6
-    return { id: c.id, name: c.name, color: COMMON_COLORS[i % COMMON_COLORS.length], spots, w, d, side, x }
+    const spots = spotsOf(c.id, c.spots, (size) => (size > 6 ? 'sofas' : 'stools'))
+    return {
+      kind: 'common' as const, id: c.id, name: c.name, color: COMMON_COLORS[i % COMMON_COLORS.length], spots, center: c.center ?? 0,
+      w: Math.max(12, sum(spots.map((s) => s.r * 2 + 1.6)) + 1.6), d: Math.max(9, ...spots.map((s) => s.r * 2 + 3.4)),
+    }
   })
+  const offices = [
+    ...(config.teams ?? []).map((t) => ({ kind: 'team' as const, id: t.id, name: t.name, color: teamColor(config, t.id), desks: t.desks, sizes: t.spots, center: t.center ?? 0 })),
+    ...Array.from({ length: sharedOffices.max }, (_, i) => ({ kind: 'shared' as const, id: `shared-${i + 1}`, name: `Shared ${i + 1}`, color: SHARED_COLOR, desks: sharedOffices.desks, sizes: sharedOffices.spots, center: 0 })),
+  ].map(({ sizes, ...o }) => {
+    const across = Math.ceil(Math.sqrt(o.desks))
+    const [first, ...spots] = spotsOf(o.id, sizes, () => 'stools') // the first is the couch
+    const d = Math.max(ROW_D * Math.ceil(o.desks / across) + 1, first ? couchNeeds(first.size) : 0, ...spots.map((s) => s.r * 2 + 1.6))
+    const sofa = first && { ...first, look: 'couch' as const, turn: -half, r: Math.max(...couch(first.size, d).seats.map((p) => Math.hypot(p.x, p.z))) + 0.35 }
+    const stacks = stacked(spots, d)
+    return { ...o, across, sofa, stacks, d, w: Math.max(9, across * DESK_W + (sofa ? COUCH_W : 0) + sum(stacks.map((s) => s.w)) + 0.8) }
+  })
+  const areas = [...commons, ...offices]
+  const fixed = spotsOf('hall', config.hallwaySpots, () => 'poufs')
+  const radii = fixed.map((s) => s.r)
+  const { slots, centred } = arrange(areas, radii)
+  const everything = placed(slots, centred, areas, areas.map(() => true), radii)
+  const { court: { cells, corners, ...court }, places, lanes, bounds } = placed(slots, centred, areas, areas.map((a) => a.kind !== 'shared' || shared.includes(a.id)), radii)
 
-  // The offices: columns as wide as their widest office, on both sides of the middle.
-  const perSide = Math.ceil(offices.length / 2)
-  const columns = fromMiddle(Math.min(perSide, Math.ceil(Math.sqrt(perSide * 2))))
-  const cells = offices.map((_, i) => ({ side: i % 2 ? 1 : -1, column: columns[Math.floor(i / 2) % columns.length], row: Math.floor(i / 2 / columns.length) }))
-  const widths = columns.map((_, column) => Math.max(...offices.filter((_, i) => cells[i].column === column).map((o) => o.w)))
-  const span = widths.reduce((sum, w) => sum + w + GAP, -GAP)
-  const westOf = (column: number) => widths.slice(0, column).reduce((sum, w) => sum + w + GAP, -span / 2)
-  const strip = Math.max(EXTRA_Z + spotRadius(4), ...commons.map((c) => c.d / 2 + 3)) + FRONT
-  const depthOf = (side: number, row: number) => Math.max(0, ...offices.filter((_, i) => cells[i].side === side && cells[i].row === row).map((o) => o.d))
-  const frontOf = (side: number, row: number): number => (row ? frontOf(side, row - 1) + depthOf(side, row - 1) + BEHIND + 3 + FRONT : strip)
-  const places = offices.map((o, i) => {
-    const { side, column, row } = cells[i]
-    return { x: westOf(column) + widths[column] / 2, z: side * (frontOf(side, row) + o.d / 2), w: o.w, d: o.d }
+  // What people add gets the places in the courtyard where nobody meets, then a row of them behind everything.
+  const spare = cells.slice(fixed.length)
+  const added = extra.map((s, i) => {
+    const spot = spotOf(s.id, s.name, s.size, 'poufs')
+    const place = s.place ?? i
+    if (place < spare.length && spot.r * 2 + 1.6 <= spare[place].size) return { spot, cell: spare[place] }
+    const n = place < spare.length ? Math.max(0, config.extraSpots - spare.length) + place : place - spare.length
+    return { spot, cell: { x: (n % 2 ? 1 : -1) * (AVENUE + (Math.floor(n / 2) + 0.5) * ROW_CELL), z: everything.bounds.bottom + 1 + LANE + ROW_CELL / 2, turn: Math.PI, size: ROW_CELL } }
   })
-  const [left, right] = [-1, 1].map((side) => side * (Math.max(span / 2 + 2, reach[side] - (commons.some((c) => c.side === side) ? 6 : 0)) + EDGE))
-  const [north, south] = [-1, 1].map((side) => side * (Math.max(strip, ...places.filter((p) => p.z * side > 0).map((p) => Math.abs(p.z) + p.d / 2 + BEHIND)) + 3))
-  const ground = { x: (left + right) / 2, z: (north + south) / 2, w: right - left, d: south - north }
-  const landmark = { x: 0, z: -EXTRA_Z + 0.3 }
-  const start = { x: -4.2, z: 6.6 }
+  const more = added.map((o) => o.cell).filter((cell) => !cells.includes(cell))
+  if (more.length) {
+    const z = everything.bounds.bottom + 0.8 + LANE / 2
+    const { way } = everything
+    const [left, right] = [Math.min(way.x, ...more.map((c) => c.x)), Math.max(way.x, ...more.map((c) => c.x))]
+    lanes.push({ points: [way, { x: way.x, z }], w: LANE }, { points: [{ x: left, z }, { x: right, z }], w: LANE })
+    if (way.x) lanes.push({ points: [{ x: Math.max(1 - court.w, Math.min(court.w - 1, way.x)), z: way.z }, way], w: LANE })
+    bounds.left = Math.min(bounds.left, left - ROW_CELL / 2)
+    bounds.right = Math.max(bounds.right, right + ROW_CELL / 2)
+    bounds.bottom = z + LANE / 2 + ROW_CELL
+  }
 
-  const scenery = sceneryOf(config, () => {
-    const crossing = places.map((p) => p.x)
-    const paths: Path[] = [
-      { w: 4, points: wind(Math.min(-plaza, ...crossing), Math.max(plaza, ...crossing)) },
-      { w: 14.6, points: [{ x: 0, z: -4.6 }, { x: 0, z: 4.6 }] }, // the square with the landmark
-      ...places.map((p, i): Path => {
-        const { side, column, row } = cells[i]
-        const front = p.z - side * (p.d / 2 - 0.3)
-        if (!row) return { w: 3, points: [{ x: p.x, z: front }, { x: p.x + side * 0.7, z: front - side * 5 }, { x: p.x, z: side * 4 }, { x: p.x, z: 0 }] }
-        const inward = column < (columns.length - 1) / 2 || (column === (columns.length - 1) / 2 && columns.length > 1)
-        const aside = inward ? westOf(column) + widths[column] + GAP / 2 : westOf(column) - GAP / 2
-        const turn = front - side * (FRONT + 1.4)
-        return { w: 3, points: [{ x: p.x, z: front }, { x: p.x, z: turn + side * 1.5 }, { x: p.x + Math.sign(aside - p.x) * 2, z: turn }, { x: aside - Math.sign(aside - p.x) * 2, z: turn }, { x: aside, z: turn - side * 2 }, { x: aside, z: turn / 2 }, { x: aside, z: 0 }] }
-      }),
-    ]
-    const busy: Rect[] = [
-      { x: 0, z: 0, w: plaza * 2, d: (EXTRA_Z + spotRadius(4) + 0.6) * 2 },
-      ...commons.map((c) => ({ x: c.x, z: 0, w: c.w + 2, d: (strip - FRONT + 2.6) * 2 })),
-      ...places.map((p) => ({ x: p.x + 2, z: p.z + Math.sign(p.z) * (BEHIND - FRONT) / 2, w: p.w + 6, d: p.d + BEHIND + FRONT })),
-    ]
-    const lamps = [[-6.3, -4.4], [6.3, -4.4], [-6.3, 4.4], [6.3, 4.4], ...commons.flatMap((c) => [-1, 1].map((s) => [c.x - c.side * (c.w / 2 + 1.1), s * 2.9]))]
-    const thing = (kind: string, x: number, z: number, turn = 0, color?: string): Prop => ({ kind, x, z, turn, size: 1, color })
-    return decorate(ground, busy, paths, [
-      thing('landmark', landmark.x, landmark.z), thing('signpost', -6.2, 9.8), thing('duck', 6.1, 9.4, -0.5),
-      thing('coffee', -plaza - 1.4, -EXTRA_Z), thing('cart', plaza + 1.4, -EXTRA_Z, 0, '#4fa39a'),
-      ...lamps.map(([x, z]) => thing('lamp', x, z)),
-    ], places.filter((_, i) => offices[i].kind === 'shared').map(({ x, z, d }) => ({ x, z, r: d / 2 + 2 })))
-  })
+  const ground = { x: (bounds.left + bounds.right) / 2, z: (bounds.top + bounds.bottom) / 2, w: bounds.right - bounds.left + EDGE * 2, d: bounds.bottom - bounds.top + EDGE * 2 }
   const plan: Plan = {
-    areas: [{ id: 'hall', name: 'Hallway', color: '#cbbfa6', kind: 'hall', ...ground, anchor: start }],
-    desks: [], spots: [], hangouts: [], solid: [], seats: [], scenery,
+    areas: [{ id: 'hall', name: 'Courtyard', color: '#cbbfa6', kind: 'hall', ...ground, anchor: { x: -13.7, z: 0 }, label: { x: 0, z: court.d - GALLERY / 2, most: 9 } }],
+    desks: [], spots: [], props: [], solid: [], seats: [], court: { ...court, alcoves: [...court.alcoves, ...more.map((c) => ({ x: c.x, z: c.z, w: c.size - 0.3, d: c.size - 0.3 }))] }, paths: [...court.paths, ...lanes],
   }
-  let x = -fixedW / 2
-  for (const spot of fixed) {
-    plan.spots.push({ ...spot, x: x + spot.r, z: 0 })
-    x += spot.r * 2 + PLAZA_GAP
-  }
-  for (const { spots, side, ...area } of commons) {
-    const west = area.x - area.w / 2
-    plan.areas.push({ ...area, kind: 'common', z: 0, anchor: { x: west, z: -area.d / 2 } })
-    let inside = west + 2.4 + (side < 0 ? LOUNGE_W : 0)
-    for (const spot of spots) {
-      plan.spots.push({ ...spot, x: inside + spot.r, z: 0 })
-      inside += spot.r * 2 + 2.4
-    }
-    const soft = area.x + side * (area.w - LOUNGE_W) / 2 // at the far end
-    const thing = (kind: string, x: number, z: number, turn: number, color?: string): Prop => ({ kind, x, z, turn, size: 1, color })
-    plan.hangouts.push(
-      { ...thing('rug', soft, 0.3, 0, area.color), y: 0.045 }, thing('low-table', soft - side * 0.2, 0.5, 0), thing('sofa-corner', soft + side * 0.5, -0.4, side < 0 ? 0 : -Math.PI / 2, area.color),
-      thing('armchair', soft - side * 0.6, 2.6, Math.PI + side * 0.3, '#f1e3c4'), thing('pouf', soft - side * 2, 1.3, 0, '#e3a835'), thing('shelf', soft, -area.d / 2 + 0.5, 0, area.color),
-      thing('cat', soft + side * 2.2, 2.8, 0.4),
-    )
-    for (const edge of [-1, 1]) plan.hangouts.push(thing('bench', area.x - side * LOUNGE_W / 2, edge * (area.d / 2 - 0.6), edge < 0 ? 0 : Math.PI, area.color))
-  }
-  // Each number has its place.
-  for (const spot of added('hall')) plan.spots.push({ ...spot, ...extraAt(Number(spot.id.split('-').pop()) - fixed.length - 1) })
-  for (const spot of commons.flatMap((c) => added(c.id))) { // above and below the others
-    const common = plan.areas.find((a) => a.id === areaOf(spot.id))!
-    const n = Number(spot.id.split('-').pop()) - commons.find((c) => c.id === common.id)!.spots.length - 1
-    plan.spots.push({ ...spot, x: common.x + (Math.floor(n / 2) % 3 - 1) * 5.5, z: n % 2 ? -common.d / 2 - spot.r - 0.6 : common.d / 2 + spot.r + 4 })
+  const thing = (kind: string, x: number, z: number, turn = 0, color?: string, size = 1): Prop => ({ kind, x, z, turn, size, color })
+  const addSpot = (spot: Sized, x: number, z: number, color: string, rug?: Rect) => {
+    const { props, seats } = furnitureOf({ ...spot, x, z, rug }, color)
+    plan.props.push(...props)
+    plan.spots.push({ ...spot, x, z, seats, ...(rug && { rug }) })
   }
 
-  offices.forEach(({ across, desks, spots, ...area }, i) => {
-    const place = places[i]
-    const back = Math.sign(place.z)
-    if (area.kind === 'shared' && !shared.includes(area.id)) { // a meadow until somebody opens it
-      plan.hangouts.push(...resting(place.x, place.z, area.color, i), ...[-1, 1].flatMap((s) => [
-        { kind: 'meadow', x: place.x + s * 5, z: place.z - s * 2.4, turn: s, size: 1.2, color: area.color }, { kind: 'meadow', x: place.x + s * 3.4, z: place.z + s * 3.4, turn: s * 2, size: 1, color: '#e39a86' },
-      ]))
-      return
-    }
-    const west = place.x - area.w / 2
-    const top = place.z - area.d / 2
-    const terrace = place.z + back * (area.d / 2 + 3.5)
-    plan.hangouts.push(...lounge(west + 3.2, terrace, area.color, i), ...hobby(west + area.w - 3.6, terrace, area.color, i))
-    for (let n = 0; n < desks; n++) {
-      plan.desks.push({ id: `${area.id}/desk-${n + 1}`, x: west + 0.5 + DESK_W * ((n % across) + 0.5), z: top + 3 + Math.floor(n / across) * ROW_D })
-    }
-    for (let n = desks; n < across * Math.ceil(desks / across); n++) { // where there is no desk
-      plan.hangouts.push(...corner(west + 0.5 + DESK_W * ((n % across) + 0.5), top + 2.4 + Math.floor(n / across) * ROW_D, area.color, n + i))
-    }
-    // Added spots get columns of their own, and the office grows into the space on both sides.
-    const stacks: Sized[][] = spots.length ? [spots] : []
-    let stack: Sized[] | undefined
-    for (const spot of added(area.id)) {
-      if (!stack || [...stack, spot].reduce((sum, s) => sum + s.r * 2 + SPOT_GAP, 1.2) > area.d) stacks.push(stack = [])
-      stack.push(spot)
-    }
-    let [far, east] = [west, west + 0.5 + across * DESK_W]
-    stacks.forEach((spots, i) => {
-      const w = Math.max(...spots.map((s) => s.r)) * 2 + SPOT_GAP
-      const aside = i > 0 && i % 2 === 0
-      if (aside) far -= w
-      let z = top + 0.8
-      for (const spot of spots) {
-        plan.spots.push({ ...spot, x: (aside ? far : east) + w / 2, z: z + spot.r })
-        z += spot.r * 2 + SPOT_GAP
-      }
-      if (!aside) east += w
-    })
-    const right = Math.max(west + area.w, east + 0.5)
-    plan.areas.push({ ...area, w: right - far, x: (far + right) / 2, z: place.z, anchor: { x: west, z: top } })
+  // The courtyard. Where nobody meets, orange trees grow.
+  plan.props.push(thing('fountain', 0, 0), ...court.props)
+  const meeting = [...cells.map((cell, i) => ({ cell, spot: fixed[i] ?? added.find((o) => o.cell === cell)?.spot })), ...added.filter((o) => more.includes(o.cell))]
+  meeting.forEach(({ cell: { x, z, turn, size }, spot }, i) => {
+    const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
+    const behind = size / 2 - 0.5
+    plan.props.push(thing('arcade', x - sin * behind, z - cos * behind, turn, undefined, size / 6.2))
+    if (spot) addSpot(spot, x, z, areas.find((a) => a.id === areaOf(spot.id))?.color ?? POUFS[i % POUFS.length])
+    else plan.props.push(thing('orange-tree', x, z))
   })
-  // Things outside make way for the meeting spots people add, and for an office that grows.
-  const onSpot = (p: Prop) => solidOf([p]).some((o) => plan.spots.some((s) => Math.hypot(s.x - o.x, s.z - o.z) < s.r + o.r))
-  const atOffice = (p: Prop) => plan.areas.some((a) => (a.kind === 'team' || a.kind === 'shared')
-    && Math.abs(p.x - a.x) < a.w / 2 + 1 && Math.abs(p.z - a.z + Math.sign(a.z) * FRONT / 2) < (a.d + FRONT) / 2 + 1)
-  if (extra.length) {
-    plan.scenery = { ...scenery, props: scenery.props.filter((p) => p.kind === 'landmark' || (!onSpot(p) && !atOffice(p))) }
-    plan.hangouts = plan.hangouts.filter((p) => !onSpot(p))
+  for (const { x, z } of corners) plan.props.push(thing('orange-tree', x - 1.3, z - 1.3), thing('orange-tree', x + 1.3, z + 1.3))
+
+  const at = new Map(areas.map((a, i) => [a.id, places[i]]))
+  for (const { spots, center: _, ...area } of commons) {
+    const { x, z, label } = at.get(area.id)!
+    let inside = x - area.w / 2 + 1.6
+    const free = area.w - sum(spots.map((s) => s.r * 2 + 1.6)) - 1.6
+    inside += free / 2
+    for (const spot of spots) {
+      addSpot(spot, inside + spot.r, z, area.color)
+      inside += spot.r * 2 + 1.6
+    }
+    plan.areas.push({ ...area, x, z, label, anchor: { x: x - area.w / 2, z: z - area.d / 2 } })
   }
-  const all = [...plan.scenery.props, ...plan.hangouts]
-  plan.solid = [...scenery.ponds, ...solidOf(all)]
-  plan.seats = seatsOf(all)
+  offices.forEach(({ across, desks, sofa, stacks, center: _, ...area }, i) => {
+    if (area.kind === 'shared' && !shared.includes(area.id)) return
+    const place = at.get(area.id)!
+    const { x, z, label } = place
+    const [west, top] = [x - area.w / 2, z - area.d / 2]
+    // Desks at the left, more spots if there are, and the lounge at the right, from the back to the front.
+    const first = west + 0.4
+    if (sofa) {
+      const right = west + area.w
+      addSpot(sofa, right - COUCH_AT, z, area.color, { x: right - 0.55 - RUG / 2, z, w: RUG, d: area.d - 1.1 })
+    }
+    for (let n = 0; n < across * Math.ceil(desks / across); n++) {
+      const [dx, dz] = [first + DESK_W * ((n % across) + 0.5), top + 2.7 + Math.floor(n / across) * ROW_D]
+      if (n < desks) plan.desks.push({ id: `${area.id}/desk-${n + 1}`, x: dx, z: dz })
+      else if ((n + i) % 2) plan.props.push(thing('shelf', dx, dz - 0.6, 0, area.color))
+      else plan.props.push(thing('plant', dx - 0.6, dz - 0.6, 0, area.color, 1.3), thing('plant', dx + 0.4, dz - 0.3, 1, area.color))
+    }
+    let next = first + across * DESK_W
+    for (const { spots, w } of stacks) {
+      let down = top + (area.d - sum(spots.map((s) => s.r * 2 + SPOT_GAP)) + SPOT_GAP) / 2
+      for (const spot of spots) {
+        addSpot(spot, next + w / 2, down + spot.r, area.color)
+        down += spot.r * 2 + SPOT_GAP
+      }
+      next += w
+    }
+    plan.areas.push({ ...area, x, z, label, anchor: { x: west, z: top } })
+  })
+
+  // What grows is the same with and without what may come. It makes way for that, and only that.
+  const around = (x: number, z: number, { w, d }: Box, label: Area['label']): Rect[] => [{ x, z, w: w + 0.6, d: d + 0.6 }, { x: label.x + label.most / 2, z: label.z + 0.7, w: label.most, d: NAME }]
+  const most = everything.bounds
+  const whole = { x: (most.left + most.right) / 2, z: (most.top + most.bottom) / 2, w: most.right - most.left + EDGE * 2, d: most.bottom - most.top + EDGE * 2 }
+  const always = placed(slots, centred, areas, areas.map((a) => a.kind !== 'shared'), radii)
+  const busy = [{ x: 0, z: 0, w: court.w * 2, d: court.d * 2 }, ...areas.flatMap((a, i) => (a.kind === 'shared' ? [] : around(places[i].x, places[i].z, a, places[i].label)))]
+  const now = [...areas.flatMap((a, i) => (a.kind === 'shared' && shared.includes(a.id) ? around(places[i].x, places[i].z, a, places[i].label) : [])), ...plan.court.alcoves.slice(cells.length)]
+  plan.props.push(...fill(whole, busy, always.lanes).filter(({ x, z }) => Math.abs(x - ground.x) < ground.w / 2 - 0.9 && Math.abs(z - ground.z) < ground.d / 2 - 0.9
+    && now.every((b) => toRect(b, x, z) > 0.8) && lanes.every((lane) => toPath(lane, x, z) > 0.7)))
+  plan.solid = solidOf(plan.props)
+  const taken = plan.spots.flatMap((s) => s.seats)
+  plan.seats = seatsOf(plan.props).filter((s) => !taken.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < 0.1))
   return plan
 }
 
-/** A line along the middle that is not quite straight. */
-function wind(from: number, to: number): Offset[] {
-  const steps = Math.max(2, Math.round((to - from) / 9))
-  return Array.from({ length: steps + 1 }, (_, i) => ({ x: from + ((to - from) * i) / steps, z: i % steps ? 0.45 * (i % 2 ? 1 : -1) : 0 }))
+const half = Math.PI / 2
+const POUFS = ['#d9604c', '#3f9a93', '#e0a93b', '#5b7fc0', '#c9783a', '#8a6bb0']
+
+type Box = { w: number; d: number }
+type Ranked = Box & { kind: string; center: number }
+/** Beside the courtyard, above or below the path from there ('x'), or in a row before or behind it ('z'). `ring` counts those rows, `turn` who comes before whom. */
+type Slot = { along: 'x' | 'z'; sx: number; sz: number; ring: number; turn: number }
+
+/**
+ * Tries many ways to put the areas around the courtyard, and takes the most compact one. Who has a higher `center` gets a
+ * place first, and is never further from the fountain than who has a lower one, measured to the closest edge of the area.
+ */
+function arrange(boxes: Ranked[], radii: number[]): { slots: Slot[]; centred: boolean } {
+  const all = boxes.map((_, i) => i)
+  const kinds = ['common', 'team', 'shared']
+  const first = [...all].sort((a, b) => boxes[b].center - boxes[a].center || kinds.indexOf(boxes[a].kind) - kinds.indexOf(boxes[b].kind) || a - b)
+  const inOrder = (places: Place[]) => {
+    const far = first.map((i) => toRect({ ...places[i], w: boxes[i].w, d: boxes[i].d }, 0, 0))
+    let [least, highest] = [0, 0] // how far those with higher numbers are, and these
+    return first.every((i, n) => {
+      if (n && boxes[i].center < boxes[first[n - 1]].center) least = highest
+      highest = Math.max(highest, far[n])
+      return far[n] >= least - 0.01
+    })
+  }
+  let best = { slots: [] as Slot[], centred: false }
+  let least = Infinity
+  for (let sides = 0; sides <= Math.min(8, boxes.length); sides++) {
+    const slots: Slot[] = []
+    // The first four are right beside the courtyard, and others behind those.
+    const beside = [...first.slice(0, Math.min(4, sides)), ...first.slice(first.length - Math.max(0, sides - 4))]
+    beside.forEach((i, n) => { slots[i] = { along: 'x', sx: n % 2 ? 1 : -1, sz: n % 4 < 2 ? -1 : 1, ring: 0, turn: n } })
+    const others = first.filter((i) => !slots[i])
+    const { bounds, court } = placed(slots, false, boxes, all.map((i) => !!slots[i]), radii)
+    const reach = Math.max(court.w, bounds.right, -bounds.left)
+    const attempts = [closest(slots, others, boxes, court.d)]
+    for (const wider of [1, 1.12, 1.25, 1.4, 1.6, 1.8, 2.1, 2.5]) {
+      const tried = [...slots]
+      attempts.push(tried)
+      let widths = [0, 0, 0, 0]
+      let ring = 0
+      for (const i of others) {
+        const w = boxes[i].w + GAP
+        const fits = () => [0, 1, 2, 3].filter((n) => !widths[n] || widths[n] + w + AVENUE < reach * wider + 1.5)
+        if (!fits().length) { widths = [0, 0, 0, 0]; ring++ }
+        const n = fits().reduce((a, b) => (widths[b] < widths[a] - 0.01 ? b : a))
+        widths[n] += w
+        tried[i] = { along: 'z', sx: n % 2 ? 1 : -1, sz: n < 2 ? -1 : 1, ring, turn: widths[n] }
+      }
+    }
+    for (const tried of attempts) for (const centred of [true, false]) {
+      const { bounds: b, places } = placed(tried, centred, boxes, all.map(() => true), radii)
+      const [w, d] = [b.right - b.left + EDGE * 2, b.bottom - b.top + EDGE * 2]
+      const cost = w * d * (1 + 0.45 * Math.abs(Math.log(w / d / SHAPE))) * (centred ? 1 : 1.03)
+      if (cost < least - 0.01 && inOrder(places)) [best, least] = [{ slots: tried, centred }, cost]
+    }
+  }
+  return best
 }
 
-const sceneries = new WeakMap<Config, Scenery>() // it never changes while we are in the office
-function sceneryOf(config: Config, make: () => Scenery) {
-  let scenery = sceneries.get(config)
-  if (!scenery) sceneries.set(config, scenery = make())
-  return scenery
+/** Puts each of these, in their order, in the place before or behind the courtyard that is closest to the middle now. */
+function closest(slots: Slot[], these: number[], boxes: Box[], edge: number) {
+  const done = [...slots]
+  const rows = [-1, 1].map((sz) => ({ sz, rings: [{ front: edge + NAME, deep: 0, widths: [0, 0] }] }))
+  for (const i of these) {
+    const { w, d } = boxes[i]
+    let best = { far: Infinity, take: () => {} }
+    for (const { sz, rings } of rows) {
+      const last = rings[rings.length - 1]
+      const next = { front: last.front + last.deep + 0.8 + LANE + NAME, deep: 0, widths: [0, 0] }
+      for (const [ring, row] of [...rings, ...(last.deep ? [next] : [])].entries()) for (const half of [0, 1]) {
+        if (ring < rings.length - 1 && d > row.deep) continue // the row behind it is there already
+        const far = Math.hypot(AVENUE + 0.4 + row.widths[half], row.front)
+        if (far < best.far - 0.01) best = { far, take: () => {
+          if (ring === rings.length) rings.push(row)
+          row.widths[half] += w + GAP
+          row.deep = Math.max(row.deep, d)
+          done[i] = { along: 'z', sx: half ? 1 : -1, sz, ring, turn: row.widths[half] }
+        } }
+      }
+    }
+    best.take()
+  }
+  return done
+}
+
+type Place = { x: number; z: number; label: Area['label'] }
+
+/** Where everything is, with these areas in these slots. Paths, and how far the map goes, are only for what is there. */
+function placed(slots: Slot[], centred: boolean, boxes: (Box & { kind?: string })[], isThere: boolean[], radii: number[]) {
+  const all = boxes.map((_, i) => i).filter((i) => slots[i]).sort((a, b) => slots[a].turn - slots[b].turn)
+  const places: Place[] = []
+  const lanes: Path[] = []
+  const line = (x1: number, z1: number, x2: number, z2: number, w = LANE) => lanes.push({ points: [{ x: x1, z: z1 }, { x: x2, z: z2 }], w })
+  // Beside the courtyard, which is as deep as they are.
+  const beside = [-1, 1].map((sx) => all.filter((i) => slots[i].along === 'x' && slots[i].sx === sx))
+  /** In the middle of its side; but no path leads to the back of a couch. */
+  const alone = (these: number[]) => these.length === 1 && (slots[these[0]].sx > 0 || boxes[these[0]].kind === 'common')
+  const deep = Math.max(0, ...beside.flatMap((these) => these.map((i) => (alone(these) ? boxes[i].d / 2 + NAME : LANE / 2 + NAME + boxes[i].d))))
+  const court = courtOf(radii, deep ? deep + 0.6 + LANE / 2 : 0)
+  let way = { x: 0, z: court.d - 0.3 } // where a path can go on behind everything
+  const bounds = { left: -court.w, right: court.w, top: -court.d, bottom: court.d }
+  const put = (i: number, x: number, z: number, label: Area['label']) => {
+    const { w, d } = boxes[i]
+    places[i] = { x, z, label }
+    if (!isThere[i]) return
+    bounds.left = Math.min(bounds.left, x - w / 2); bounds.right = Math.max(bounds.right, x + w / 2)
+    bounds.top = Math.min(bounds.top, z - d / 2); bounds.bottom = Math.max(bounds.bottom, z + d / 2)
+  }
+  /** Areas beside each other along a path at this z, from x outwards, all moved by `shift`. Says where their paths begin. */
+  const row = (these: number[], sx: number, sz: number, from: number, lane: number, front: number, shift = 0) => {
+    const doors: number[] = []
+    for (const i of these) {
+      const { w, d } = boxes[i]
+      const x = shift + sx * (from + w / 2)
+      const door = x - w / 2 + 1.7 // where the desks are
+      put(i, x, sz * front + (sz * d) / 2, { x: x - w / 2 + 3.6, z: sz < 0 ? sz * front + 0.95 : sz * front - 2.45, most: w - 3.6 })
+      if (isThere[i]) {
+        line(door, sz * (front - 0.8), door, lane, LANE_IN)
+        doors.push(door)
+      }
+      from += w + GAP
+    }
+    return doors
+  }
+  beside.forEach((these, n) => {
+    const sx = n ? 1 : -1
+    if (alone(these)) {
+      const [{ w, d }] = these.map((i) => boxes[i])
+      const x = sx * (court.w + GAP + w / 2)
+      put(these[0], x, 0, { x: x - w / 2, z: -d / 2 - 2.45, most: w })
+      if (isThere[these[0]]) line(sx * (court.w - 0.3), 0, sx * (court.w + GAP - 1.1), 0)
+      return
+    }
+    const doors = [-1, 1].flatMap((sz) => row(these.filter((i) => slots[i].sz === sz), sx, sz, court.w + 0.6, 0, LANE / 2 + NAME))
+    if (doors.length) line(sx * (court.w - 0.3), 0, sx * Math.max(...doors.map(Math.abs)), 0)
+  })
+  for (const sz of [-1, 1]) {
+    let back = 0
+    for (let ring = 0; ; ring++) {
+      const these = all.filter((i) => slots[i].along === 'z' && slots[i].sz === sz && slots[i].ring >= ring)
+      if (!these.length) break
+      const inRing = these.filter((i) => slots[i].ring === ring)
+      if (!inRing.length) continue
+      const lane = back ? back + 0.8 + LANE / 2 : court.d - GALLERY / 2
+      const front = back ? lane + LANE / 2 + NAME : court.d + NAME
+      const halves = [-1, 1].map((sx) => inRing.filter((i) => slots[i].sx === sx))
+      // If `centred`, the last row is in the middle as a whole. The others leave room for the path to the next one.
+      const [left, right] = halves.map((h) => sum(h.map((i) => boxes[i].w + GAP)))
+      const last = these.length === inRing.length
+      const shift = !last || !centred ? 0 : !right ? (left - GAP) / 2 + AVENUE + 0.4 : !left ? (GAP - right) / 2 - AVENUE - 0.4 : (left - right) / 2
+      const doors = halves.flatMap((h, n) => row(h, n ? 1 : -1, sz, AVENUE + 0.4, sz * lane, front, shift))
+      const [from, to] = [Math.min(0, ...doors), Math.max(0, ...doors)]
+      if (back && doors.length) {
+        line(0, sz * (court.d - 0.3), 0, sz * lane)
+        line(from, sz * lane, to, sz * lane)
+      } else if (!back) {
+        if (from < 1 - court.w) line(0.3 - court.w, sz * lane, from, sz * lane)
+        if (to > court.w - 1) line(court.w - 0.3, sz * lane, to, sz * lane)
+      }
+      back = front + Math.max(...inRing.map((i) => boxes[i].d))
+      if (sz > 0 && last) way = { x: shift, z: lane }
+    }
+  }
+  return { places, lanes, court, bounds, way }
+}
+
+type Cell = { x: number; z: number; turn: number; size: number }
+/** The courtyard: a fountain where two ways cross, a garden around that, then the meeting places, and a way around everything. */
+function courtOf(radii: number[], deep: number) {
+  const each = Math.ceil(radii.length / 4) // in every quarter
+  const [h, v] = [Math.ceil(each / 2), Math.floor(each / 2)]
+  const size = each ? Math.max(6.2, Math.max(...radii) * 2 + 1.6) : 0
+  const [sideW, sideD] = [v ? size : 0, size]
+  // It is a square: whatever makes one side longer makes the other one longer too.
+  const edge = Math.max(INNER + sideD, AVENUE + h * size + sideW, AVENUE + v * size + sideD, deep - GALLERY / 2)
+  const [x, z] = [edge - sideW, edge - sideD]
+  const [w, d] = [edge + GALLERY, edge + GALLERY]
+  const cells: Cell[] = []
+  for (let i = 0; i < h; i++) {
+    const quarters = [[-1, -1], [1, 1], [1, -1], [-1, 1]]
+    for (const [sx, sz] of quarters) cells.push({ x: sx * (AVENUE + ((i + 0.5) * (x - AVENUE)) / h), z: sz * (z + size / 2), turn: sz < 0 ? 0 : Math.PI, size })
+    if (i < v) for (const [sx, sz] of quarters) cells.push({ x: sx * (x + size / 2), z: sz * (AVENUE + ((i + 0.5) * (z - AVENUE)) / v), turn: sx < 0 ? half : -half, size })
+  }
+  const four = [[-1, -1], [1, -1], [-1, 1], [1, 1]]
+  const inner = { x: x - (each ? WALK : 0.4), z: z - (each ? WALK : 0.4) }
+  const box = (sx: number, sz: number, x1: number, z1: number, x2: number, z2: number): Rect => ({ x: (sx * (x1 + x2)) / 2, z: (sz * (z1 + z2)) / 2, w: x2 - x1, d: z2 - z1 })
+  const corners = v ? four.map(([sx, sz]) => ({ x: sx * (x + size / 2), z: sz * (z + size / 2) })) : []
+  const walks: Rect[] = [
+    { x: 0, z: 0, w: w * 2, d: AVENUE * 2 - 1.2 }, { x: 0, z: 0, w: AVENUE * 2 - 1.2, d: d * 2 },
+    ...[-1, 1].flatMap((s) => [{ x: 0, z: s * (d - GALLERY / 2), w: w * 2 - 0.4, d: GALLERY - 0.4 }, { x: s * (w - GALLERY / 2), z: 0, w: GALLERY - 0.4, d: d * 2 - 0.4 }]),
+    ...(each ? [-1, 1].flatMap((s) => [{ x: 0, z: s * (z - WALK / 2), w: x * 2 - 0.4, d: WALK - 0.4 }, { x: s * (x - WALK / 2), z: 0, w: WALK - 0.4, d: z * 2 - 0.4 }]) : []),
+  ]
+  // The ways go around the fountain.
+  const ring = Array.from({ length: 33 }, (_, i) => ({ x: Math.sin((i / 16) * Math.PI) * 4.4, z: Math.cos((i / 16) * Math.PI) * 4.4 }))
+  const paths: Path[] = [{ points: ring, w: 2.4 }, ...walks.flatMap((r, i): Path[] => {
+    const wide = r.w > r.d
+    const long = (wide ? r.w : r.d) / 2 - Math.min(r.w, r.d) / 2 // paths have round ends
+    const at = (n: number) => (wide ? { x: n, z: r.z } : { x: r.x, z: n })
+    return (i < 2 ? [[-long, -5.2], [5.2, long]] : [[-long, long]]).map(([a, b]) => ({ points: [at(a), at(b)], w: Math.min(r.w, r.d) }))
+  })]
+  const props: Prop[] = []
+  const put = (kind: string, x: number, z: number, turn = 0, color?: string, size = 1) => props.push({ kind, x, z, turn, size, color })
+  four.forEach(([sx, sz], n) => {
+    put('lantern', sx * (inner.x - 0.45), sz * (inner.z - 0.45))
+    // Trees where the garden is far enough from the fountain, and lawn in between.
+    let i = n
+    for (let a = inner.x - 1; a > AVENUE + 0.6; a -= 2.1) for (let b = inner.z - 1; b > AVENUE + 0.6; b -= 2.1) {
+      if (Math.hypot(a, b) < PLAZA + 1 || (a > inner.x - 1.6 && b > inner.z - 1.6)) continue
+      if (i++ % 2 === 0) put('orange-tree', sx * a, sz * b)
+    }
+  })
+  return {
+    w, d, cells, corners, walks, paths, props,
+    alcoves: cells.map((c) => ({ x: c.x, z: c.z, w: size - 0.3, d: size - 0.3 })),
+    beds: [...four.map(([sx, sz]) => box(sx, sz, AVENUE, AVENUE, inner.x, inner.z)), ...corners.map((c) => ({ ...c, w: size - 0.3, d: size - 0.3 }))],
+  }
+}
+
+/** What stands at a meeting spot, and where people sit on that. */
+function furnitureOf(spot: Omit<Spot, 'seats'>, color: string): { props: Prop[]; seats: Seat[] } {
+  const { x, z, size, look, turn } = spot
+  if (look === 'couch') {
+    const { pieces, seats } = couch(size, spot.rug!.d + 1.1)
+    const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
+    const put = (dx: number, dz: number) => ({ x: x + dx * cos + dz * sin, z: z + dz * cos - dx * sin })
+    return {
+      props: pieces.map((p) => ({ ...p, ...put(p.x, p.z), turn: p.turn + turn, color })),
+      seats: seats.map((s) => ({ ...put(s.x, s.z), facing: s.facing + turn })),
+    }
+  }
+  if (look === 'sofas') {
+    const [r, groups] = [sofaRadius(size), groupsOf(size)]
+    const around = r - 0.5 // at the front of the seats, where they touch
+    const angles: number[] = []
+    let along = 0.65
+    for (let g = 0; g < groups; g++) {
+      for (let n = Math.floor(((g + 1) * size) / groups) - Math.floor((g * size) / groups); n > 0; n--) { angles.push((along + 0.5) / around); along++ }
+      along += 1.3
+    }
+    const seats = angles.map((a) => ({ x: x + Math.sin(a) * (r - 0.03), z: z + Math.cos(a) * (r - 0.03), facing: a + Math.PI }))
+    return {
+      props: [{ kind: 'round-table', x, z, turn: 0, size: Math.min(1.25, (around - 1) / 1.15), color }, ...angles.map((a) => ({ kind: 'couch-seat', x: x + Math.sin(a) * r, z: z + Math.cos(a) * r, turn: a + Math.PI, size: 1, color }))],
+      seats,
+    }
+  }
+  const seats = Array.from({ length: size }, (_, seat) => {
+    const angle = (seat / size) * Math.PI * 2 + (size % 2 ? half : 0)
+    const r = seatRadius(size)
+    return { x: x - Math.cos(angle) * r, z: z - Math.sin(angle) * r, facing: Math.atan2(Math.cos(angle), Math.sin(angle)) }
+  })
+  return { seats, props: look === 'poufs' ? [{ kind: 'tea-table', x, z, turn: 0, size: 1, color }, ...seats.map((s) => ({ kind: 'pouf', x: s.x, z: s.z, turn: 0, size: 1, color }))] : [] }
 }
 
 const REACH = 0.85 // from the desk to who works there, sitting or standing
 
 /** A seat of a meeting spot. */
-export function seatAt(spot: Spot, seat: number): Point {
-  const angle = (seat / spot.size) * Math.PI * 2 + (spot.size % 2 ? Math.PI / 2 : 0)
-  const r = seatRadius(spot.size)
-  return { x: spot.x - Math.cos(angle) * r, z: spot.z - Math.sin(angle) * r, facing: Math.atan2(Math.cos(angle), Math.sin(angle)) }
-}
+export const seatAt = (spot: Spot, seat: number): Point => spot.seats[seat % spot.seats.length]
 
 /** Where someone is: where they walked to, else at their seat, worked out from the plan. */
 export function standing(plan: Plan, person: Pick<Person, 'at' | 'spot' | 'desk' | 'seat'> & { area?: string }): Point {
@@ -239,16 +462,15 @@ export function standing(plan: Plan, person: Pick<Person, 'at' | 'spot' | 'desk'
   const desk = plan.desks.find((d) => d.id === person.desk)
   if (desk) return { x: desk.x, z: desk.z - REACH, facing: 0 }
   const { anchor } = plan.areas[0]
-  const perRow = Math.floor((STANDING_W - 1) / 1.7)
   return {
-    x: anchor.x + 1.3 + (person.seat % perRow) * 1.7,
-    z: anchor.z - 0.9 + (Math.floor(person.seat / perRow) % 2) * 1.7,
+    x: anchor.x + 1.3 + (person.seat % 4) * 1.7,
+    z: anchor.z - 0.9 + (Math.floor(person.seat / 4) % 2) * 1.7,
     facing: 0,
   }
 }
 
 export function areaName(config: Config, area: string) {
-  if (area === 'hall') return 'Hallway'
+  if (area === 'hall') return 'Courtyard'
   const common = config.commonAreas?.find((c) => c.id === area)
   if (common) return common.name
   if (area.startsWith('shared-')) return `Shared ${area.split('-')[1]}`
@@ -272,18 +494,42 @@ export function toOffset(plan: Plan, area: string, p: Offset): Offset {
 const BODY = 0.42
 
 export function areaAt(plan: Plan, { x, z }: Offset): string {
+  const spot = spotAt(plan, { x, z }) // one that people added to an area may be outside of it
+  if (spot) return areaOf(spot.id)
   const inside = (a: Area) => Math.abs(x - a.x) < a.w / 2 && Math.abs(z - a.z) < a.d / 2
   return plan.areas.find((a) => a.kind !== 'hall' && inside(a))?.id ?? 'hall'
 }
 
-export const spotAt = (plan: Plan, p: Offset) => plan.spots.find((s) => Math.hypot(p.x - s.x, p.z - s.z) < s.r)
+export const spotAt = (plan: Plan, p: Offset) => plan.spots.find((s) => (s.rug ? toRect(s.rug, p.x, p.z) === 0 : Math.hypot(p.x - s.x, p.z - s.z) < s.r))
+
+// What is in the way, by the tiles of the ground that it reaches into.
+const TILE = 2
+const tileOf = (x: number, z: number) => Math.floor(x / TILE) * 10_000 + Math.floor(z / TILE)
+const things = new WeakMap<Plan, Map<number, (Round | Desk)[]>>()
+
+function thingsOf(plan: Plan) {
+  let tiles = things.get(plan)
+  if (!tiles) {
+    things.set(plan, tiles = new Map())
+    const stools = plan.spots.filter((s) => s.look === 'stools').map(({ x, z }) => ({ x, z, r: 0.42 }))
+    for (const o of [...plan.desks, ...stools, ...plan.solid]) {
+      const reach = ('r' in o ? o.r : 1) + BODY
+      for (let i = Math.floor((o.x - reach) / TILE); i <= Math.floor((o.x + reach) / TILE); i++) {
+        for (let j = Math.floor((o.z - reach) / TILE); j <= Math.floor((o.z + reach) / TILE); j++) {
+          const tile = i * 10_000 + j
+          tiles.set(tile, [...(tiles.get(tile) ?? []), o])
+        }
+      }
+    }
+  }
+  return tiles
+}
 
 /** Whether there is room to stand: on the ground, and not in the furniture. */
-export function isFree({ areas: [ground], desks, spots, scenery, solid }: Plan, { x, z }: Offset): boolean {
+export function isFree(plan: Plan, { x, z }: Offset): boolean {
+  const [ground] = plan.areas
   return Math.abs(x - ground.x) < ground.w / 2 - BODY && Math.abs(z - ground.z) < ground.d / 2 - BODY
-    && !desks.some((d) => Math.abs(x - d.x) < 1 + BODY && Math.abs(z - d.z) < 0.4 + BODY)
-    && !spots.some((s) => Math.hypot(x - s.x, z - s.z) < 0.42 + BODY)
-    && (!solid.some((s) => (x - s.x) ** 2 + (z - s.z) ** 2 < (s.r + BODY) ** 2) || scenery.decks.some((d) => Math.abs(x - d.x) < d.w / 2 && Math.abs(z - d.z) < d.d / 2))
+    && !(thingsOf(plan).get(tileOf(x, z)) ?? []).some((o) => ('r' in o ? (x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + BODY) ** 2 : Math.abs(x - o.x) < 1 + BODY && Math.abs(z - o.z) < 0.4 + BODY))
 }
 
 /** Where to sit down, on a sofa or a bench, for who stands this close to it. */
@@ -337,15 +583,17 @@ function isStraight(grid: Grid, a: Offset, b: Offset) {
   return true
 }
 
-/** Where to begin or end: this place, or the closest free one for who sits on a sofa. */
-function openCell(grid: Grid, p: Offset) {
+/** Where to begin or end: this place, or the closest free one for who sits somewhere, before a couch and not behind it. */
+function openCell(plan: Plan, grid: Grid, p: Offset) {
   const cell = cellAt(grid, p)
   if (grid.free[cell]) return cell
+  const seat = [...plan.spots.flatMap((s) => s.seats), ...plan.seats].find((s) => Math.hypot(s.x - p.x, s.z - p.z) < 0.05)
   let [best, near] = [cell, Infinity]
-  for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) {
+  for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
     const c = cellAt(grid, { x: p.x + dx * STEP, z: p.z + dz * STEP })
     const { x, z } = middleOf(grid, c)
-    const far = Math.hypot(x - p.x, z - p.z)
+    const behind = seat && (x - p.x) * Math.sin(seat.facing) + (z - p.z) * Math.cos(seat.facing) < 0
+    const far = Math.hypot(x - p.x, z - p.z) + (behind ? 4 : 0)
     if (grid.free[c] && far < near) [best, near] = [c, far]
   }
   return best
@@ -354,7 +602,7 @@ function openCell(grid: Grid, p: Offset) {
 /** This place, or the closest one where somebody can stand and get to; nothing if there is none around. */
 export function openNear(plan: Plan, p: Offset): Offset | undefined {
   const grid = gridOf(plan)
-  const cell = openCell(grid, p)
+  const cell = openCell(plan, grid, p)
   if (!grid.free[cell]) return undefined
   return cell === cellAt(grid, p) && isFree(plan, p) ? { x: p.x, z: p.z } : middleOf(grid, cell)
 }
@@ -366,7 +614,7 @@ export function route(plan: Plan, from: Offset, to: Offset): Offset[] {
   const { free, columns, rows } = grid
   // Looks in circles from the goal until it finds where we are; then each step knows the next.
   const next = new Int32Array(free.length).fill(-1)
-  const [start, goal] = [openCell(grid, from), openCell(grid, to)]
+  const [start, goal] = [openCell(plan, grid, from), openCell(plan, grid, to)]
   next[goal] = goal
   const queue = [goal]
   for (let i = 0; i < queue.length && next[start] < 0; i++) {

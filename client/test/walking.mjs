@@ -71,7 +71,7 @@ await finish(async () => {
 
   // A right click walks there, around the desks, and the others see it. A left click on the floor does not.
   await steady(me)
-  const goal = { x: office.x, z: office.z - office.d / 2 - 4 }
+  const goal = { x: office.x, z: office.label.z + 0.7 } // in front of the office, where its name is
   await clickAt(me, goal.x, 0, goal.z, 'right')
   assert.ok(await me.evaluate(() => window.office.scene.heading), 'does not go where it was clicked')
   await until(me, 'I get to where I clicked', () => !window.office.scene.heading && window.office.scene.settled)
@@ -87,45 +87,63 @@ await finish(async () => {
   await me.keyboard.press('KeyA')
   await until(me, 'the keys take over', () => !window.office.scene.heading && window.office.scene.settled)
 
-  // Crossing a meeting spot joins nobody; stopping on one does.
-  const [first, second, third, fourth] = plan.spots.filter((s) => s.id.startsWith('hall/'))
+  // Crossing a meeting spot joins nobody; stopping on one does. These two are in a line, on both sides of a way.
+  const [first, second, last] = plan.spots.filter((s) => s.id.startsWith('hall/'))
+  assert.equal(first.z, last.z, 'the meeting places are not in a line')
   await goTo(me, first.id)
   await at(me, 'Me', first.id)
   await arrived(me, 'Me')
   await until(me, 'the microphone is on at a meeting spot', () => window.office.call.room?.localParticipant.isMicrophoneEnabled)
   await showMap(me)
-  const before = ben.received.length
   await across(first.x - first.r - 1) // whoever stops inside the circle sits down again
-  const beside = await along(1.25)
-  const ended = await across(third.x - 0.2)
-  assert.ok(Math.hypot(ended.x - third.x, ended.z - third.z) < third.r, `did not get to the spot: ${JSON.stringify({ beside, ended, third })}`)
-  await at(me, 'Me', third.id)
-  const spots = ben.received.slice(before).map((m) => JSON.parse(m)).filter((m) => m.type === 'state').map((m) => m.people.find((p) => p.name === 'Me').spot)
-  assert.ok(!spots.includes(second.id), 'walking across a meeting spot joined it')
-  assert.ok(spots.includes(''), 'stepping off did not leave the spot')
-  await at(ben, 'Me', third.id)
+  await at(ben, 'Me', '')
+  const beside = await along(first.z + 1.6) // it stops up to 0.4 earlier: clear of the poufs, and still inside the circle
+  const before = ben.received.length
+  const past = await across(first.x + first.r + 0.6) // through the circle
+  assert.ok(past.x > first.x + first.r, `did not get past the table: ${JSON.stringify({ beside, past, first })}`)
+  let ended = await across(last.x)
+  if (Math.hypot(ended.x - last.x, ended.z - last.z) > last.r) ended = await along(last.z)
+  assert.ok(Math.hypot(ended.x - last.x, ended.z - last.z) < last.r, `did not get to the spot: ${JSON.stringify({ ended, last })}`)
+  await at(me, 'Me', last.id)
+  await at(ben, 'Me', last.id)
+  const steps = ben.received.slice(before).map((m) => JSON.parse(m)).filter((m) => m.type === 'state').map((m) => m.people.find((p) => p.name === 'Me').spot)
+  assert.ok(!steps.includes(first.id), 'walking across a meeting spot joined it')
   assert.deepEqual((await person(ben, 'Me')).at, (await person(me, 'Me')).at, 'Ben sees me somewhere else')
   await showMap(me)
   await until(me, 'the microphone is on again', () => window.office.call.room?.localParticipant.isMicrophoneEnabled)
   await me.screenshot({ path: 'test/walking.png' })
 
   // Nobody walks through somebody else.
-  await goTo(ben, fourth.id)
-  await at(ben, 'Ben', fourth.id)
+  await goTo(ben, first.id)
+  await at(ben, 'Ben', first.id)
   await arrived(ben, 'Ben')
   await showMap(ben)
-  await walk(ben, 'Ben', 'x', fourth.x - fourth.r - 2)
+  await walk(ben, 'Ben', 'x', first.x - first.r - 1)
+  await walk(ben, 'Ben', 'z', 0) // the way to the fountain
   await at(me, 'Ben', '')
-  await silent(ben, 'Ben beside the spot')
+  await silent(ben, 'Ben on the way')
   await arrived(me, 'Ben')
   const other = await where(ben, 'Ben')
-  await across(third.x - third.r - 1)
-  await along(1.25) // around the table
-  await across(other.x - 2.5)
-  await along(other.z)
-  const blocked = await across(other.x + 3)
-  assert.ok(blocked.x > other.x - 1.6 && blocked.x < other.x - 0.5, `walked through Ben: ${JSON.stringify({ other, blocked })}`)
-  await silent(me, 'Me beside the spot')
+  await goTo(me, first.id)
+  await arrived(me, 'Me')
+  await showMap(me)
+  await across(first.x - first.r - 1)
+  await across(other.x)
+  const blocked = await along(other.z + 3)
+  assert.ok(blocked.z < other.z - 0.5 && blocked.z > other.z - 1.6, `walked through Ben: ${JSON.stringify({ other, blocked })}`)
+  await silent(me, 'Me on the way')
+
+  // A couch is a meeting spot too: people sit on it, and get up again.
+  const couch = plan.spots.find((s) => s.id === 'engineering/spot-1')
+  await goTo(me, couch.id)
+  await arrived(me, 'Me')
+  const onCouch = await me.evaluate(() => { const { scene, me } = window.office; const { x, z } = scene.robots.get(me.value).root.position; return { x, z } })
+  assert.ok(couch.seats.some((s) => Math.hypot(s.x - onCouch.x, s.z - onCouch.z) < 0.1), `not on a cushion: ${JSON.stringify(onCouch)}`)
+  await showMap(me)
+  await across(couch.rug.x - couch.rug.w / 2 - 1)
+  await at(ben, 'Me', '')
+  assert.equal((await where(me, 'Me')).area, 'engineering')
+  await silent(me, 'Me beside the couch')
 
   // Another microphone, at once and in the next call.
   await goTo(me, second.id)

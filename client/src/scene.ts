@@ -3,7 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Centerpiece, type CenterpieceConfig } from './centerpiece'
 import { type Area, areaAt, fromOffset, isFree, openNear, type Plan, type Point, route, seatAt, seatNear, spotAt, toOffset } from './plan'
 import { bodyOf } from './avatars'
-import { blob, furnish, hasModel, type Placed, ribbon, slab, together } from './furniture'
+import { furnish, hasModel, plaza, type Placed, ribbon, slab, tiled, together } from './furniture'
+import type { Rect } from './scenery'
 import { areaOf, type Offset } from './types'
 
 /** `pose` is what they do when they are there: an animation. */
@@ -36,7 +37,6 @@ const KEYS: Record<string, [ahead: number, right: number]> = {
   KeyA: [0, -1], ArrowLeft: [0, -1], KeyD: [0, 1], ArrowRight: [0, 1],
 }
 const PERSON = 0.95 // how close two people get
-const RUGS = ['#d9806c', '#6fae9b', '#e0a93b', '#a08ab8', '#5b9bd0', '#7f9648']
 const PATIENCE = 0.6 // seconds
 const TILTS = [0.28, 0.72, 1.1] // of the view, from straight down: from above, as usual, from low
 const NEAR_SEAT = 1.2 // units; whoever stops this close to a sofa or a bench sits down
@@ -108,7 +108,7 @@ export class Scene {
   private building = new THREE.Group()
   private signs = new THREE.Group()
   private targets: THREE.Object3D[] = []
-  private plan: Plan = { areas: [], desks: [], spots: [], hangouts: [], solid: [], seats: [], scenery: { paths: [], lawns: [], ponds: [], decks: [], props: [] } }
+  private plan: Plan = { areas: [], desks: [], spots: [], props: [], solid: [], seats: [], paths: [], court: { w: 0, d: 0, walks: [], alcoves: [], beds: [] } }
   private readonly furniture = new THREE.Group()
   private readonly desks = new THREE.Group()
   private desksShown = ''
@@ -288,12 +288,27 @@ export class Scene {
     this.lettered = NaN
     this.targets = []
     for (const area of plan.areas) this.addArea(area)
-    if (first) this.addGrounds()
-    const placed: Placed[] = [...plan.scenery.props, ...plan.hangouts]
+    this.addGrounds()
+    const placed: Placed[] = [...plan.props]
     const colorOf = (id: string) => plan.areas.find((a) => a.id === areaOf(id))?.color
     for (const desk of plan.desks) this.addTarget(desk.id, new THREE.BoxGeometry(2, 1.2, 2.4), desk.x, 0.6, desk.z - 0.75)
-    plan.spots.forEach((spot, i) => {
-      const color = areaOf(spot.id) === 'hall' ? RUGS[i % RUGS.length] : colorOf(spot.id)!
+    for (const spot of plan.spots) {
+      if (spot.rug) this.addTarget(spot.id, new THREE.BoxGeometry(spot.rug.w, 0.12, spot.rug.d), spot.rug.x, 0.06, spot.rug.z)
+      else this.addTarget(spot.id, new THREE.CylinderGeometry(spot.r, spot.r, 0.12, 32), spot.x, 0.06, spot.z)
+      if (spot.look === 'poufs') continue
+      const color = colorOf(spot.id)!
+      if (spot.rug) {
+        const { x, z, w, d } = spot.rug
+        const carpet = (grow: number, y: number, pale: number) => {
+          const mesh = slab({ x, z, w: w + grow, d: d + grow }, 0.8, 0.03, color, y)
+          mesh.material.color.lerp(new THREE.Color(PAPER), pale)
+          this.building.add(mesh)
+        }
+        carpet(0, 0.056, 0.1)
+        carpet(-0.35, 0.064, 0.75)
+        carpet(-0.6, 0.072, 0.3)
+        continue
+      }
       const rug = (r: number, y: number, pale: number) => {
         const mesh = solid(new THREE.CylinderGeometry(r, r, 0.05, 64), color, spot.x, y, spot.z)
         mesh.material.color.lerp(new THREE.Color(PAPER), pale)
@@ -302,6 +317,7 @@ export class Scene {
       }
       rug(spot.r, 0.03, 0.25)
       rug(spot.r - 0.14, 0.036, 0.6)
+      if (spot.look === 'sofas') continue
       if (spot.size <= 4) placed.push({ kind: `table-${spot.size}`, x: spot.x, z: spot.z, y: 0.045, turn: 0, size: 1, color })
       else {
         this.building.add(solid(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 32), WOOD, spot.x, 0.55, spot.z), solid(new THREE.CylinderGeometry(0.06, 0.16, 0.52, 16), INK, spot.x, 0.28, spot.z))
@@ -310,8 +326,7 @@ export class Scene {
           this.building.add(solid(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 24), color, x, SEAT - 0.04, z), solid(new THREE.CylinderGeometry(0.05, 0.16, SEAT - 0.08, 12), INK, x, (SEAT - 0.08) / 2, z))
         }
       }
-      this.addTarget(spot.id, new THREE.CylinderGeometry(spot.r, spot.r, 0.12, 32), spot.x, 0.06, spot.z)
-    })
+    }
     for (const { kind, x, z, w, d, color } of plan.areas) {
       if (kind === 'hall') continue
       for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) placed.push({ kind: 'plant', x: x + sx * (w / 2 + 0.1), z: z + sz * (d / 2 + 0.1), turn: sx + sz, size: 1, color })
@@ -354,16 +369,19 @@ export class Scene {
   }
 
   private addGrounds() {
-    const { areas: [ground], scenery } = this.plan
-    this.grounds.add(slab({ ...ground, w: ground.w + 0.8, d: ground.d + 0.8 }, 7, 0.9, 0xc9a877, -0.25), slab(ground, 7, 0.3, 0xb3c67a, 0))
+    const { areas: [ground], paths, court } = this.plan
+    dispose(this.grounds)
+    this.grounds.clear()
+    const flat = ({ x, z, w, d }: Rect, color: number, y: number, corner = 0.3) => slab({ x, z, w, d }, corner, 0, color, y)
+    this.grounds.add(slab({ ...ground, w: ground.w + 0.8, d: ground.d + 0.8 }, 4, 0.9, 0xc9a877, -0.25), slab(ground, 4, 0.3, 0xb3c67a, 0))
     this.grounds.add(...together([
-      ...scenery.lawns.map((lawn) => blob(lawn, lawn.dark ? 0xa2b968 : 0xc1d08a, 0.012, 1.4)),
-      ...scenery.paths.map((path) => ribbon(path, 0xeedfbd, 0.02)),
-      ...scenery.ponds.flatMap((pond) => [blob({ ...pond, r: pond.r * 1.22 }, 0xe8d6a8, 0.028), blob({ ...pond, r: pond.r * 1.08 }, 0x86c6cc, 0.036), blob({ ...pond, r: pond.r * 0.8 }, 0x9bd3d6, 0.042)]),
-    ]))
+      ...paths.map((path) => ribbon(path, 0xeedfbd, 0.02)),
+      flat({ x: 0, z: 0, w: court.w * 2 + 0.5, d: court.d * 2 + 0.5 }, 0xc8694a, 0.026, 1.2), flat({ x: 0, z: 0, w: court.w * 2, d: court.d * 2 }, 0xf3e3c8, 0.032, 1),
+      ...court.beds.flatMap((bed) => [flat({ ...bed, w: bed.w - 0.1, d: bed.d - 0.1 }, 0x3fa7a0, 0.038), flat({ ...bed, w: bed.w - 0.5, d: bed.d - 0.5 }, 0x9dba66, 0.044)]),
+    ]), tiled(court.walks, 'walk', 2, 0.05), tiled(court.alcoves, 'alcove', 1.6, 0.05), plaza(5.5, 0.056))
   }
 
-  private addArea({ x, z, w, d, color, kind, name }: Area) {
+  private addArea({ x, z, w, d, color, kind, name, label }: Area) {
     if (kind !== 'hall') {
       const floor = (grow: number, y: number, pale: number) => {
         const mesh = slab({ x, z, w: w + grow, d: d + grow }, 0.9, 0.05, color, y)
@@ -373,13 +391,12 @@ export class Scene {
       floor(0.5, 0.03, 0.15)
       floor(0, 0.045, 0.52)
     }
-    const { mesh, width } = lettering(name, 1.9, '#1b2a41')
+    const { mesh, width } = lettering(name, 1.6, '#1b2a41')
+    const shrink = Math.min(1, label.most / width)
+    mesh.scale.setScalar(shrink)
     mesh.rotation.x = -Math.PI / 2
     mesh.userData.word = true
-    // In front of an office.
-    if (kind === 'hall') mesh.position.set(0, 0.06, this.plan.areas[0].anchor.z + 3)
-    else if (kind === 'common') mesh.position.set(x - w / 2 + width / 2, 0.06, z + d / 2 + 1.4)
-    else mesh.position.set(x - w / 2 + width / 2, 0.06, z < 0 ? z + d / 2 + 1.6 : z - d / 2 - 3)
+    mesh.position.set(label.x + (kind === 'hall' ? 0 : (width * shrink) / 2), 0.07, label.z)
     this.building.add(mesh)
   }
 
@@ -396,25 +413,28 @@ export class Scene {
       mesh.position.set(x, 0.42, z + 0.47)
       this.signs.add(mesh)
     }
-    for (const { id, x, z, r } of this.plan.spots) {
+    for (const { id, x, z, r, look } of this.plan.spots) {
       const sign = signs.get(id)
       if (!sign) continue
       const { mesh, width } = lettering(sign.text, 0.6, sign.free ? '#1b2a41' : '#b5483a', 600)
       mesh.rotation.x = -Math.PI / 2
-      mesh.userData = { word: true, around: { x, z, r: r - 0.4 } }
-      if (width > r * 1.6) mesh.scale.setScalar((r * 1.6) / width)
-      mesh.position.set(x, 0.1, z + r - 0.4)
+      const out = r - (look === 'stools' ? 0.4 : look === 'sofas' ? -0.1 : 0)
+      const around = look === 'couch' ? { x: x - 0.75, z, w: 0, d: 0 } : { x, z, w: out, d: out } // between the tables, or around
+      mesh.userData = { word: true, around }
+      const most = look === 'couch' ? 3 : Math.max(r * 1.6, 3.2)
+      if (width > most) mesh.scale.setScalar(most / width)
+      mesh.position.set(around.x, 0.1, around.z + around.d)
       this.signs.add(mesh)
     }
-    for (const { id, x, z, w, d } of this.plan.areas) {
+    for (const { id, label } of this.plan.areas) {
       const sign = signs.get(id)
       if (!sign) continue
-      const { mesh, width } = lettering(sign.text, 1.15, '#6b6658', 500)
-      const shrink = Math.min(1, w / width)
+      const { mesh, width } = lettering(sign.text, 0.95, '#6b6658', 500)
+      const shrink = Math.min(1, label.most / width)
       mesh.scale.setScalar(shrink)
       mesh.rotation.x = -Math.PI / 2
       mesh.userData.word = true
-      mesh.position.set(x - w / 2 + (width * shrink) / 2, 0.06, z <= 0 ? z + d / 2 + 3.2 : z - d / 2 - 1.3)
+      mesh.position.set(label.x + (width * shrink) / 2, 0.07, label.z + 1.4)
       this.signs.add(mesh)
     }
   }
@@ -818,7 +838,7 @@ export class Scene {
     for (const { rotation, position, userData: { word, around } } of [...this.building.children, ...this.signs.children]) {
       if (!word) continue
       rotation.z = around ? turn : over
-      if (around) Object.assign(position, { x: around.x + Math.sin(turn) * around.r, z: around.z + Math.cos(turn) * around.r })
+      if (around) Object.assign(position, { x: around.x + Math.sin(turn) * around.w, z: around.z + Math.cos(turn) * around.d })
     }
   }
 

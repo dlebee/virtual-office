@@ -28,7 +28,8 @@ System Settings > Privacy & Security. macOS asks for the camera and the micropho
 ## How it works
 
 **Meeting spots.** The camera and the microphone are only on at a meeting spot, for the people at that spot. Nobody
-sees or hears you at a desk or in the hallway. People can add more spots while the office is open. Those close when
+sees or hears you at a desk or on the way. Every team has a couch in its office to meet on, there are places around the
+fountain in the courtyard, and the common areas have larger ones. People can add more spots while the office is open. Those close when
 the last person leaves.
 
 **Offices.** Only the team can enter its office. Anybody can open a shared office, up to the number in the
@@ -60,7 +61,8 @@ side needs an update, before anybody signs in. The ranges and what each version 
 
 ## Settings
 
-`server/office.yaml` describes the building: teams, desks, meeting spots and limits. `server/.env` has the rest; see
+`server/office.yaml` describes the building: teams, desks, meeting spots and limits. The map is made from that. With a
+`center` number, a team or a common area gets a place closer to the courtyard; the highest is the closest. `server/.env` has the rest; see
 `server/.env.example`. Restart the server after a change.
 
 `OFFICE_STORE` says what outlives a restart: `memory` keeps nothing, `file` keeps the desks. Chats are never written

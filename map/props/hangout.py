@@ -445,6 +445,232 @@ def mower(p):  # a little robot that cuts the grass
     p.box((.2, .015, .13), (.1, .2, .68), RED, .005, steps=1)
 
 
+# ---- couches of any length, from pieces of 1 wide. The cushion is in the middle, the back is at +y.
+def couch_base(p, w=1.0):
+    p.box((w, .92, .22), (0, .04, .17), 'shell', .03)
+
+
+@prop
+def couch_seat(p):
+    couch_base(p)
+    p.box((.98, .8, .2), (0, -.03, SEAT - .1), 'shell', .06)
+    p.box((.97, .24, .44), (0, .37, .67), 'shell', .1, (-.14, 0, 0))
+    for x in (-.35, .35):
+        p.disc(.045, .1, (x, -.32, 0), WOOD, .01, 8)
+
+
+@prop
+def couch_corner(p):  # backs at +y and -x
+    couch_base(p)
+    p.box((.98, .92, .2), (0, 0, SEAT - .1), 'shell', .06)
+    p.box((.97, .24, .44), (0, .37, .67), 'shell', .1, (-.14, 0, 0))
+    p.box((.97, .24, .44), (-.37, 0, .67), 'shell', .1, (-.14, 0, pi / 2))
+    p.box((.4, .15, .38), (-.08, .12, .66), CREAM, .07, (-.35, 0, .78))
+
+
+@prop
+def couch_arm(p):
+    p.box((.24, .94, .52), (0, .04, .36), 'shell', .1)
+    for y in (-.3, .4):
+        p.disc(.045, .1, (0, y, 0), WOOD, .01, 8)
+
+
+@prop
+def couch_table(p):
+    p.box((1.5, .8, .08), (0, 0, .34), WOOD, .035)
+    p.box((1.3, .62, .04), (0, 0, .13), WOOD, .015)
+    for x in (-.62, .62):
+        for y in (-.28, .28):
+            p.turned([(.035, 0), (.045, .32)], (x, y, 0), DARK, 8)
+    p.box((.34, .25, .025), (-.42, .1, .395), 'shell', .008, (0, 0, .3), 1)
+    p.box((.3, .22, .025), (-.44, .08, .42), CREAM, .008, (0, 0, -.1), 1)
+    for x, y, c in ((.1, -.22, NAVY), (.5, -.2, GOLD), (-.08, .24, RED)):
+        p.disc(.055, .1, (x, y, .38), c, .012, 10)
+        p.disc(.043, .01, (x, y, .473), DARK, .003, 10)
+    p.disc(.17, .05, (.36, .12, .38), WHITE, .015, 14)
+    for a in range(5):
+        p.ball(.055, (.36 + .08 * cos(a * 1.257), .12 + .08 * sin(a * 1.257), .45), (RED, GOLD, '#94b353')[a % 3], 1)
+
+
+# ---- in the courtyard: plaster, patterned tiles and brass
+PLASTER, TERRA, COBALT, AQUA, BRASS, TILE_GREEN = '#f3e3c8', '#c8694a', '#2f62a8', '#3fa7a0', '#d9a441', '#3f8a6b'
+
+
+def tiles(p, x, y, z, w, h, turn=0, size=.2):
+    """A band of tiles on a wall that looks along -y before it is turned: diamonds between two lines."""
+    m = Euler((0, 0, turn)).to_matrix()
+    at = lambda u, v, out: Vector((x, y, 0)) + m @ Vector((u, -out, 0)) + Vector((0, 0, z + v))
+    p.box((w, .03, h), at(0, h / 2, 0), WHITE, .004, (0, 0, turn), 1)
+    for v in (.03, h - .03):
+        p.box((w, .045, .035), at(0, v, 0), COBALT, .004, (0, 0, turn), 1)
+    n = max(1, round(w / size))
+    for i in range(n):
+        c = (AQUA, COBALT, TERRA, BRASS)[i % 4]
+        side = min(h * .5, w / n * .92) * .7
+        p.box((side, .045, side), at((i + .5) * w / n - w / 2, h / 2, 0), c, .003, Euler((0, pi / 4, turn)), 1)
+
+
+def rim(p, inside, outside, low, high, color, sides=8):
+    """A wall around something, open in the middle."""
+    def make(bm):
+        rings = [[bm.verts.new((r * cos(2 * pi * i / sides), r * sin(2 * pi * i / sides), z)) for i in range(sides)] for r, z in ((outside, low), (outside, high), (inside, high), (inside, low))]
+        for a, b in zip(rings, rings[1:] + rings[:1]):
+            for i in range(sides):
+                bm.faces.new((a[i], a[(i + 1) % sides], b[(i + 1) % sides], b[i]))
+    p.add(make, color, Euler((0, 0, pi / sides)).to_matrix().to_4x4())
+
+
+@prop
+def fountain(p):  # sit on the edge; the water is not deep
+    p.turned([(3.05, 0), (3.05, .09), (2.95, .12)], (0, 0, 0), PLASTER, 8, (0, 0, pi / 8))
+    rim(p, 2.2, 2.7, .1, .4, PLASTER)
+    rim(p, 2.12, 2.8, .38, SEAT, WHITE)
+    flat = 2.7 * cos(pi / 8)
+    for i in range(8):
+        a = i * pi / 4
+        tiles(p, (flat + .01) * sin(a), -(flat + .01) * cos(a), .12, 1.95, .26, a, .245)
+    p.turned([(2.16, .3), (2.16, .33)], (0, 0, 0), '#79c7cf', 8, (0, 0, pi / 8))
+    for r, c in ((1.6, '#93d5da'), (1.05, '#79c7cf')):
+        p.turned([(r, .33), (r, .338)], (0, 0, 0), c, 32)
+    p.turned([(.62, .2), (.55, .5), (.24, .6), (.2, 1.05), (.3, 1.16)], (0, 0, 0), WHITE, 16)
+    p.turned([(.25, 1.1), (.95, 1.28), (1.12, 1.42), (1.05, 1.44), (.6, 1.36)], (0, 0, 0), AQUA, 32)
+    p.turned([(1.0, 1.37), (1.0, 1.4)], (0, 0, 0), '#93d5da', 32)
+    p.turned([(.16, 1.35), (.11, 1.9), (.18, 2.0)], (0, 0, 0), WHITE, 14)
+    p.turned([(.14, 1.94), (.46, 2.06), (.54, 2.16), (.48, 2.17)], (0, 0, 0), COBALT, 24)
+    p.turned([(.47, 2.12), (.47, 2.145)], (0, 0, 0), '#93d5da', 24)
+    p.ball((.13, .13, .2), (0, 0, 2.3), BRASS, 2)
+    for i in range(8):  # the water that falls
+        a = i * pi / 4 + pi / 8
+        for t in range(6):
+            r, z = 1.06 + .5 * t / 5, 1.42 - 1.05 * (t / 5) ** 1.8
+            p.ball((.05, .05, .1), (r * cos(a), r * sin(a), z), '#c9edf0', 1)
+        p.ball((.16, .16, .03), (1.6 * cos(a), 1.6 * sin(a), .345), '#e8f8f9', 1)
+    for a, c in ((.4, PINK), (1.9, WHITE), (3.3, GOLD), (4.7, PINK), (5.5, WHITE)):  # petals on the water
+        p.ball((.09, .07, .02), (1.85 * cos(a), 1.85 * sin(a), .345), c, 1)
+
+
+def arch(p, x, y, w, low, thick, color, top):
+    """Plaster above a round opening: from its springing at `low` to a flat top."""
+    r = w / 2
+
+    def make(bm):
+        n = 14
+        rows = []
+        for front in (-thick / 2, thick / 2):
+            curve = [bm.verts.new((x - r * cos(pi * i / n), y + front, low + r * sin(pi * i / n))) for i in range(n + 1)]
+            line = [bm.verts.new((x - r + w * i / n, y + front, top)) for i in range(n + 1)]
+            rows.append((curve, line))
+        (c0, l0), (c1, l1) = rows
+        for i in range(n):
+            bm.faces.new((c0[i], c0[i + 1], l0[i + 1], l0[i]))
+            bm.faces.new((c1[i], l1[i], l1[i + 1], c1[i + 1]))
+            bm.faces.new((c0[i], c1[i], c1[i + 1], c0[i + 1]))
+            bm.faces.new((l0[i], l0[i + 1], l1[i + 1], l1[i]))
+        for i in (0, n):
+            bm.faces.new((c0[i], l0[i], l1[i], c1[i]))
+    p.add(make, color, Matrix.Identity(4))
+
+
+def pillar(p, x, h):
+    p.box((.5, .5, .16), (x, 0, .08), PLASTER, .03)
+    p.disc(.17, h - .3, (x, 0, .14), WHITE, .02, 14)
+    p.disc(.2, .3, (x, 0, .16), AQUA, .02, 14)
+    p.disc(.205, .05, (x, 0, .46), BRASS, .01, 14)
+    p.box((.42, .42, .16), (x, 0, h - .08), PLASTER, .03)
+
+
+def roof(p, w, z, d=.62):
+    p.box((w, d - .1, .1), (0, 0, z), PLASTER, .02)
+    n = round(w / .22)
+    for i in range(n):
+        for s in (-1, 1):
+            p.box((w / n * .86, d / 2 + .04, .07), ((i + .5) * w / n - w / 2, s * d / 4, z + .13), TILE_GREEN, .03, (s * .42, 0, 0), 1)
+    p.box((w, .12, .08), (0, 0, z + .22), TILE_GREEN, .03)
+
+
+@prop
+def arcade(p):  # three open arches, behind a place to meet
+    for x in (-2.55, -.85, .85, 2.55):
+        pillar(p, x, 1.35)
+    for x in (-1.7, 0, 1.7):
+        arch(p, x, 0, 1.36, 1.35, .3, PLASTER, 2.28)
+        p.disc(.012, .16, (x, 0, 1.86), INK, .002, 6)
+        p.turned([(.03, 1.88), (.12, 1.8), (.14, 1.68), (.09, 1.54), (.03, 1.5)], (x, 0, 0), ('#ffcf6b', '#ff9d7a', '#ffcf6b')[round(x / 1.7) + 1], 10)
+        p.turned([(.05, 1.9), (.13, 1.81), (.13, 1.79)], (x, 0, 0), BRASS, 10)
+    for x in (-2.55, -.85, .85, 2.55):
+        p.box((.36, .3, .94), (x, 0, 1.81), PLASTER, .01)
+    for s in (-1, 1):
+        tiles(p, 0, s * .16, 2.04, 5.4, .22, 0 if s < 0 else pi, .2)
+    roof(p, 5.7, 2.32)
+
+
+@prop
+
+def lantern(p):  # brass, on a tiled foot
+    p.box((.5, .5, .5), (0, 0, .25), PLASTER, .04)
+    for s in range(4):
+        a = s * pi / 2
+        tiles(p, .255 * sin(a), -.255 * cos(a), .08, .44, .34, a, .22)
+    p.turned([(.2, .5), (.06, .58), (.05, 1.2), (.14, 1.28)], (0, 0, 0), BRASS, 12)
+    p.turned([(.14, 1.26), (.24, 1.36), (.24, 1.66), (.14, 1.8)], (0, 0, 0), '#ffd98a', 6)
+    for i in range(6):
+        a = i * pi / 3
+        p.box((.035, .035, .34), (.235 * cos(a), .235 * sin(a), 1.51), BRASS, .008, (0, 0, a), 1)
+    p.turned([(.28, 1.66), (.2, 1.8), (.05, 1.98), (.03, 2.08)], (0, 0, 0), BRASS, 6)
+    p.ball(.05, (0, 0, 2.1), BRASS, 1)
+
+
+@prop
+def orange_tree(p):  # in a tiled box
+    p.box((.92, .92, .5), (0, 0, .25), PLASTER, .04)
+    p.box((.8, .8, .04), (0, 0, .49), '#7a5339', .015)
+    for s in range(4):
+        a = s * pi / 2
+        tiles(p, .465 * sin(a), -.465 * cos(a), .08, .84, .34, a, .21)
+    p.turned([(.08, .48), (.055, 1.4)], (0, 0, 0), BARK, 8)
+    p.ball((.68, .68, .64), (0, 0, 1.85), '#4f8a4a', 2)
+    p.ball((.42, .42, .4), (.34, -.2, 1.6), '#629a50', 2)
+    p.ball((.4, .4, .38), (-.34, .16, 1.62), '#629a50', 2)
+    for i in range(16):
+        a, z = i * 2.4, 1 - (i + .5) / 9
+        r = max(0, 1 - z * z) ** .5
+        p.ball(.1, (.7 * r * cos(a), .7 * r * sin(a), 1.84 + .64 * max(z, -.75)), '#f08a2e', 1)
+
+
+@prop
+def tea_table(p):  # a brass tray with mint tea
+    for i in range(6):
+        a = i * pi / 3
+        p.turned([(.035, 0), (.05, .34)], (.3 * cos(a), .3 * sin(a), 0), DARK, 6)
+    p.turned([(.3, .12), (.3, .16)], (0, 0, 0), DARK, 6)
+    p.disc(.46, .045, (0, 0, .34), BRASS, .015, 28)
+    p.disc(.36, .012, (0, 0, .383), 'shell', .004, 24)
+    p.turned([(.07, .39), (.12, .45), (.12, .52), (.05, .6), (.02, .68)], (0, .02, 0), SILVER, 12)
+    p.box((.14, .03, .03), (.14, .02, .53), SILVER, .01, (0, -.6, 0), 1)
+    for i in range(5):
+        a = i * 1.257 + .3
+        p.disc(.04, .085, (.27 * cos(a), .27 * sin(a), .39), (TERRA, AQUA, COBALT, GOLD, '#94b353')[i], .008, 10)
+    p.ball((.05, .05, .04), (-.12, .1, .43), LEAF, 1)
+
+
+@prop
+def round_table(p):  # in the middle of a big round of sofas
+    p.disc(1.15, .07, (0, 0, .33), WOOD, .03, 40)
+    p.disc(.8, .012, (0, 0, .397), 'shell', .004, 36)
+    p.disc(.5, .3, (0, 0, .03), DARK, .04, 24)
+    p.disc(.24, .16, (0, 0, .4), POT, .03, 18)
+    for a in range(7):
+        p.ball((.12, .12, .13), (.13 * cos(a * .9), .13 * sin(a * .9), .64), LEAF if a % 2 else '#94b353', 1)
+    for a in range(5):
+        p.ball(.06, (.17 * cos(a * 1.257), .17 * sin(a * 1.257), .75), (PINK, GOLD, WHITE)[a % 3], 1)
+    for i in range(12):
+        a = i * pi / 6 + .2
+        p.disc(.055, .1, (.95 * cos(a), .95 * sin(a), .4), (NAVY, GOLD, RED, TEAL)[i % 4], .012, 10)
+    for i in range(3):
+        a = i * 2.094 + .9
+        p.box((.34, .25, .025), (.62 * cos(a), .62 * sin(a), .42), (SKY, CREAM, PINK)[i], .008, (0, 0, a + .4), 1)
+
+
 # For on the desks: the middle of its bottom is at 0, about 30 cm wide.
 @prop
 def on_lamp(p):

@@ -7,6 +7,7 @@ export type CenterpieceConfig = { models: string[]; hologram: boolean }
 const TALL = 3.8 // each of them
 const GAP = 0.7
 const FIRST = 3.4 // from the ground to the lowest one
+const BEAM = 2.35 // the light comes out of the top of the fountain
 const TURN = 0.45 // radians per second
 const LIGHT = 0x5fd4ff
 
@@ -87,7 +88,7 @@ export class Centerpiece {
     if (light && loaded.length) {
       const high = FIRST + loaded.length * (TALL + GAP)
       const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(TALL * 0.62, 0.35, high - 1.4, 40, 1, true).translate(0, (high + 1.4) / 2, 0),
+        new THREE.CylinderGeometry(TALL * 0.62, 0.35, high - BEAM, 40, 1, true).translate(0, (high + BEAM) / 2, 0),
         new THREE.ShaderMaterial({
           transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { shine: { value: new THREE.Color(LIGHT) } },
           vertexShader: 'varying float up; void main() { up = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',

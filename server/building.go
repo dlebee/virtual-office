@@ -59,6 +59,8 @@ type Spot struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Size int    `json:"size"`
+	// Which of the places for added spots it has, from 0. It stays there when others come and go.
+	Place int `json:"place"`
 	// While nobody is there, it goes away at this time, in milliseconds. 0 while somebody is.
 	Until int64 `json:"until"`
 
@@ -380,7 +382,18 @@ func (b *Building) addSpot(person *Person, area, name string, size, keepMinutes 
 		n++
 	}
 	id := fmt.Sprintf("%s/spot-%d", area, n)
-	b.extra[id] = &Spot{ID: id, Name: name, Size: size, keep: time.Duration(keepMinutes) * time.Minute}
+	place := 0
+	for taken := true; taken; {
+		taken = false
+		for _, spot := range b.extra {
+			if spot.Place == place {
+				taken = true
+				place++
+				break
+			}
+		}
+	}
+	b.extra[id] = &Spot{ID: id, Name: name, Size: size, Place: place, keep: time.Duration(keepMinutes) * time.Minute}
 	return b.joinSpot(person, id)
 }
 

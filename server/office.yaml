@@ -1,22 +1,27 @@
 # The whole office. Restart to apply changes. Everything else lives in memory.
 company: Our office
 
-# Meeting spots in the open, for everyone. The number is how many people fit, 2 to 12.
-hallway_spots: [2, 2, 2, 2]
+# The map follows from this file: how large it is, the courtyard, and where everything goes.
 
-# Large places to meet, for everyone.
+# Meeting places in the courtyard, around the fountain, for everyone. One number for each: how many people fit, 2 to 12.
+# As many as you like, but 4 to 8 look best. The courtyard grows with them.
+hallway_spots: [2, 4, 2, 4, 2]
+
+# Large places to meet, for everyone. As many as you like, also none. Each number is a meeting place: stools around a table,
+# and from 7 people on a big round of sofas. [12] is one for twelve. They can have a `center`, like the teams below.
 common_areas:
   - { name: Commons, spots: [8, 4] }
   - { name: Lounge, spots: [6, 3] }
 
 # How many more meeting spots people may add themselves. Those stay for as long as was chosen after the last person left.
+# They take what is free in the courtyard, and then a row behind everything. That is only there when somebody needs it.
 extra_spots: 6
 
-# Offices anyone can open when they need one. They close when the last person leaves.
+# Offices anyone can open when they need one. They close when the last person leaves. The first of the spots is the couch.
 shared_offices:
   max: 3
   desks: 4
-  spots: [2]
+  spots: [4]
 
 # A desk stays yours while you are away, but not for longer than this.
 keep_desks_days: 14
@@ -44,8 +49,12 @@ keep_chats_days: 30
 
 # A name and how many desks is enough. Offices and desks find their own places on the map, and whoever joins a team
 # gets its next free desk. Everybody can walk in, join meetings and take a free desk.
-#   spots: meeting spots in the office; without it there is one for 2 and one for 4.
-#   id:    keeps the desks when you rename the team; without it, it is made from the name.
+#   spots:  where the team meets: how many people the couch in its office is for, 2 to 12. Without it that is 6, and with
+#           [] there is no couch. More numbers are round tables: [6, 2].
+#   center: the higher, the closer to the courtyard, like 10 for who everybody goes to. 0 if you leave it out. Somebody with
+#           a higher number is never further from the fountain than somebody with a lower one, measured to the closest edge
+#           of their office. With equal numbers, common areas come first, and then it goes by the order here.
+#   id:     keeps the desks when you rename the team; without it, it is made from the name.
 teams:
   - { name: Product, desks: 4 }
   - { name: Engineering, desks: 6 }

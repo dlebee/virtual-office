@@ -45,6 +45,8 @@ type CommonArea struct {
 	ID    string `yaml:"id" json:"id"`
 	Name  string `yaml:"name" json:"name"`
 	Spots []int  `yaml:"spots" json:"spots"`
+	// The higher, the closer to the courtyard. The app puts everything in its place.
+	Center int `yaml:"center" json:"center"`
 }
 
 type Team struct {
@@ -52,6 +54,8 @@ type Team struct {
 	Name  string `yaml:"name" json:"name"`
 	Desks int    `yaml:"desks" json:"desks"`
 	Spots []int  `yaml:"spots" json:"spots"`
+	// Like that of a common area.
+	Center int `yaml:"center" json:"center"`
 }
 
 var validID = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -103,7 +107,7 @@ func (c *Config) fill() {
 			team.Name = team.ID
 		}
 		if team.Spots == nil {
-			team.Spots = []int{2, 4}
+			team.Spots = []int{6} // the couch
 		}
 	}
 }
@@ -119,6 +123,12 @@ func (c *Config) check() error {
 		}
 	}
 
+	center := func(where string, number int) {
+		if number < 0 {
+			bad("%s: center is 0 or a higher number, not %d", where, number)
+		}
+	}
+
 	spots("hallway_spots", c.HallwaySpots)
 	spots("shared_offices", c.SharedOffices.Spots)
 	if c.SharedOffices.Max < 0 || c.SharedOffices.Max > 0 && c.SharedOffices.Desks < 1 {
@@ -130,6 +140,7 @@ func (c *Config) check() error {
 			bad("common area %q needs a name, and an id of its own", area.Name)
 		}
 		spots(area.Name, area.Spots)
+		center(area.Name, area.Center)
 		teams[area.ID] = true
 	}
 	for _, team := range c.Teams {
@@ -143,6 +154,7 @@ func (c *Config) check() error {
 			bad("team %q needs at least 1 desk", team.ID)
 		}
 		spots("team "+team.ID, team.Spots)
+		center("team "+team.ID, team.Center)
 		teams[team.ID] = true
 	}
 	for _, entry := range c.Google.Allow {

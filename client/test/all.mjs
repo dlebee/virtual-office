@@ -5,7 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const TESTS = ['meetings', 'walking', 'crowd', 'ghosts', 'actions', 'movement', 'door', 'signin']
+const TESTS = ['plan', 'meetings', 'walking', 'crowd', 'ghosts', 'actions', 'movement', 'door', 'signin']
 const PATIENCE = 150_000
 
 // One run at a time, or they take each other's ports. Whoever holds this one runs; it is free again however they end.

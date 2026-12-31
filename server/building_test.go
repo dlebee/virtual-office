@@ -108,7 +108,7 @@ func TestSharedOfficesOpenUpToTheLimitAndCloseWhenEmpty(t *testing.T) {
 func TestConfigMistakesAreFound(t *testing.T) {
 	config := Config{
 		HallwaySpots:  []int{1},
-		Teams:         []Team{{ID: "hall", Desks: 1}, {ID: "red", Desks: 0}},
+		Teams:         []Team{{ID: "hall", Desks: 1}, {ID: "red", Desks: 0, Center: -1}},
 		ExtraSpots:    -1,
 		KeepDesksDays: 1,
 		ChatHistory:   1, KeepChatsDays: 1,
@@ -117,8 +117,8 @@ func TestConfigMistakesAreFound(t *testing.T) {
 	if err == nil {
 		t.Fatal("should be refused")
 	}
-	if found := len(err.(interface{ Unwrap() []error }).Unwrap()); found != 4 {
-		t.Fatalf("found %d mistakes instead of 4:\n%v", found, err)
+	if found := len(err.(interface{ Unwrap() []error }).Unwrap()); found != 5 {
+		t.Fatalf("found %d mistakes instead of 5:\n%v", found, err)
 	}
 }
 
@@ -256,7 +256,7 @@ func TestTeamsNeedOnlyANameAndDesks(t *testing.T) {
 	config := Config{Teams: []Team{{Name: "Sales & Support", Desks: 2}, {Name: "営業", Desks: 1}}, KeepDesksDays: 1, ChatHistory: 1, KeepChatsDays: 1}
 	config.fill()
 	ok(t, config.check())
-	if config.Teams[0].ID != "sales-support" || config.Teams[1].ID != "team-2" || len(config.Teams[0].Spots) != 2 {
+	if config.Teams[0].ID != "sales-support" || config.Teams[1].ID != "team-2" || !slices.Equal(config.Teams[0].Spots, []int{6}) {
 		t.Fatalf("%+v", config.Teams)
 	}
 	b, err := openBuilding(&config, memoryStore{}, "pw")
@@ -288,5 +288,25 @@ func TestSomebodyIsInSeveralDepartments(t *testing.T) {
 	b.giveDesk(eva)
 	if area, _, _ := strings.Cut(eva.Desk, "/"); area != "blue" {
 		t.Fatalf("red is full, so the desk should be in blue, is %q", eva.Desk)
+	}
+}
+
+func TestAddedSpotsKeepTheirPlace(t *testing.T) {
+	b, enter := testBuilding(t)
+	ana, ben := enter("ana"), enter("ben")
+	ok(t, b.addSpot(ana, "red", "", 12, 60))
+	ok(t, b.addSpot(ben, hall, "", 2, 60))
+	first, second := b.extra[ana.Spot], b.extra[ben.Spot]
+	if first.Place != 0 || second.Place != 1 {
+		t.Fatalf("they are at %d and %d", first.Place, second.Place)
+	}
+	b.stand(ana, false)
+	ok(t, b.removeSpot(first.ID))
+	if second.Place != 1 {
+		t.Fatal("the second one moved")
+	}
+	ok(t, b.addSpot(ana, "blue", "", 2, 60))
+	if b.extra[ana.Spot].Place != 0 {
+		t.Fatal("the free place is not used again")
 	}
 }

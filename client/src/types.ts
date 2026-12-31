@@ -1,7 +1,8 @@
 import type { CenterpieceConfig } from './centerpiece'
 
-export type CommonArea = { id: string; name: string; spots: number[] | null }
-export type Team = { id: string; name: string; desks: number; spots: number[] | null }
+export type CommonArea = { id: string; name: string; spots: number[] | null; center?: number }
+/** The higher `center` is, the closer it is to the courtyard. */
+export type Team = { id: string; name: string; desks: number; spots: number[] | null; center?: number }
 export type Config = {
   company: string
   hallwaySpots: number[] | null
@@ -43,7 +44,8 @@ export type Person = {
   at: Offset | null
 }
 /** `until` is when it goes away if nobody comes, in ms; 0 while somebody is there. */
-export type ExtraSpot = { id: string; name: string; size: number; until: number }
+/** `place` is which of the places for added spots it has. */
+export type ExtraSpot = { id: string; name: string; size: number; place: number; until: number }
 export type State = {
   people: Person[]
   /** Which user has a desk, and whether they work standing up. */
