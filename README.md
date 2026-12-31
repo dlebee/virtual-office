@@ -50,8 +50,8 @@ Scroll out on the map as far as it goes, pause, and scroll out once more to see 
 one, or click its name, to go back to only that one. The button with two panes in the bar does the same. A click in an
 office gives it the keys. Swipe sideways if they do not all fit.
 
-**Looking.** Drag to move the map and scroll to get closer. Z and X turn it, V looks from above or from low; or drag with Shift.
-The buttons at the right do the same.
+**Looking.** Drag to move the map and scroll to get closer. Z and X turn it, V looks from above or from low; or drag with Shift,
+with the right mouse button on a Mac, or with the wheel held down on Windows. The buttons at the right do the same.
 
 **Walking.** WASD or the arrow keys, with Shift to run and Space to jump. Jump again right when you land, and you get faster with every hop. Jumping takes you over desks, tables, sofas and low walls, or onto them. Trees, shelves, the fountain and people stay in the way. Right-click or Control-click to choose Walk here, Run here, or an action for that place. Escape cancels. Stop beside your own chair to resume work in the last desk posture. The client remembers your choice of map or meeting grid. Stop on a meeting spot to join it and sit down.
 

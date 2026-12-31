@@ -65,8 +65,8 @@ export async function launch(...args) {
 }
 
 /** Every page is a computer of its own, with its own storage. Set page.leaving while errors are expected. */
-export async function open(browser, url) {
-  const page = await (await browser.newContext({ viewport: { width: 1440, height: 860 } })).newPage()
+export async function open(browser, url, options = {}) {
+  const page = await (await browser.newContext({ viewport: { width: 1440, height: 860 }, ...options })).newPage()
   page.received = [] // everything the server told this person
   page.sent = []
   await page.addInitScript(() => {

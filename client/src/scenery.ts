@@ -31,37 +31,42 @@ export const seatsOf = (props: Prop[]): Seat[] => props.flatMap((p) => (SHAPES[p
 
 const put = (kind: string, x: number, z: number, turn = 0, color?: string, size = 1): Prop => ({ kind, x, z, turn, size, color })
 
-/** How deep an office is at least, for a couch with this many seats. */
-export const couchNeeds = (size: number) => Math.max(9, size + 0.6)
+/** How far apart armchairs are: the pictures of the cameras are 2.25 wide, and with a name about as high from where we look. */
+export const APART = 2.5
+const CLOSEST = 1.4 // with their arms next to each other
+const ACROSS = 2 // from the middle to a row; two rows look at each other over the tables
+export const rowsOf = (size: number) => Math.ceil(size / 2)
 
-/** Match each visible cushion to one place in the call. Longer lounges wrap around the ends. */
-export function couch(size: number, deep: number) {
-  const row = Math.min(size, Math.floor(deep - 3.8))
-  const [behind, side] = [-1.5, row / 2 + 0.5]
-  const tables = row < 5 ? [0] : [-1, 1]
-  const pieces: Prop[] = tables.map((way) => put('couch-table', way * Math.max(1.9, side - 2.1), 0))
+/** An armchair, from the pieces of a couch. */
+export function armchair(x: number, z: number, turn: number, color?: string): Prop[] {
+  const arm = (way: number) => put('couch-arm', x + Math.cos(turn) * 0.6 * way, z - Math.sin(turn) * 0.6 * way, turn, color)
+  return [put('couch-seat', x, z, turn, color), arm(-1), arm(1)]
+}
+/** How long two rows of armchairs are, with their arms. */
+export const chairsNeed = (size: number, apart = APART) => (rowsOf(size) - 1) * apart + 1.4
+
+/** Two rows along x, as wide apart as fits in `long`. The seats in the middle come first, so two people face each other. */
+export function armchairs(size: number, long: number, across = ACROSS) {
+  const rows = rowsOf(size)
+  const apart = rows > 1 ? Math.max(CLOSEST, Math.min(APART + 0.5, (long - 1.4) / (rows - 1))) : 0
+  const at = (i: number) => (i - (rows - 1) / 2) * apart
+  const pieces: Prop[] = []
   const seats: Seat[] = []
-  for (let i = 0; i < row; i++) {
-    const x = i - (row - 1) / 2
-    pieces.push(put('couch-seat', x, behind))
-    seats.push({ x, z: behind + 0.06, facing: 0 })
+  for (const way of [-1, 1]) for (let i = 0; i < (way < 0 ? rows : size - rows); i++) {
+    const turn = way < 0 ? 0 : Math.PI
+    pieces.push(...armchair(at(i), way * across, turn))
+    seats.push({ x: at(i), z: way * (across - 0.06), facing: turn })
   }
-  for (const way of [-1, 1]) {
-    const length = way < 0 ? Math.ceil((size - row) / 2) : Math.floor((size - row) / 2)
-    if (!length) {
-      pieces.push(put('couch-arm', way * (side - 0.4), behind, 0))
-      continue
-    }
-    pieces.push(put('couch-corner', way * side, behind, way < 0 ? 0 : -half))
-    for (let i = 1; i <= length; i++) {
-      pieces.push(put('couch-seat', way * side, behind + i, -way * half))
-      seats.push({ x: way * (side - 0.06), z: behind + i, facing: -way * half })
-    }
-    pieces.push(put('couch-arm', way * side, behind + length + 0.6, -way * half))
-  }
-  seats.sort((a, b) => Math.hypot(a.x, a.z - behind) - Math.hypot(b.x, b.z - behind))
+  const tables = rows > 1 && apart < 1.9 ? Math.ceil((rows - 1) / 2) : Math.max(1, rows - 1)
+  for (let i = 0; i < tables; i++) pieces.push(put('couch-table', rows < 2 ? 0 : ((i + 0.5) / tables - 0.5) * (rows - 1) * apart, 0))
+  seats.sort((a, b) => Math.abs(a.x) - Math.abs(b.x))
   return { pieces, seats }
 }
+
+/** How deep an office is at least, for a lounge with this many armchairs and its words before them. */
+export const loungeNeeds = (size: number) => Math.max(9, chairsNeed(size) + 3.1)
+/** How much of an office of this depth the armchairs may take. */
+export const loungeLong = (deep: number) => deep - 3.1
 
 /** Always the same numbers, so the trees are at the same place for everybody. */
 function dice(seed: number) {

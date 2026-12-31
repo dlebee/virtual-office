@@ -112,6 +112,8 @@ for (const [name, config] of Object.entries(configs)) {
     for (const s of plan.spots) {
       const own = (o) => /^(couch|round|tea)/.test(o.id) || (o.id === 'pouf' && s.seats.some((p) => Math.hypot(p.x - o.x, p.z - o.z) < 0.1))
       for (const o of props) if (!own(o) && (s.rug ? toRect(s.rug, o.x, o.z) < o.r : Math.hypot(s.x - o.x, s.z - o.z) < s.r + o.r)) wrong(o.id, 'is on', s.id)
+      // Everybody's camera picture is next to those of others, not on them.
+      if (s.look === 'couch' || s.look === 'sofas' || (s.look === 'room' && s.size <= 6)) s.seats.forEach((a, i) => { for (const b of s.seats.slice(i + 1)) if (Math.abs(a.x - b.x) < 2.25 && Math.abs(a.z - b.z) < 2.3) wrong('the pictures of two people overlap at', s.id, a.x - b.x, a.z - b.z) })
       if (s.seats.length !== s.size) wrong(s.id, 'has', s.seats.length, 'seats')
       s.seats.forEach((a, i) => {
         if (Math.hypot(a.x - s.x, a.z - s.z) > s.r) wrong('a seat is outside of', s.id)

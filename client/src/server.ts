@@ -91,7 +91,7 @@ function signedIn(login: Login, { config, you }: Answer): Session {
   saveLogin(login)
   address.value = login.server
   company.value = config.company
-  account.value = you?.email || (you?.guest ? `${you.name} (guest)` : config.company && 'the password of the office')
+  account.value = you?.email || (you?.guest ? `${you.name} (guest)` : config.company && 'the office password')
   return { server: login.server, login, config, you: you ?? { admin: false, guest: false } }
 }
 

@@ -1,4 +1,4 @@
-import { couch, couchNeeds, fill, type Path, type Prop, type Rect, type Round, type Seat, seatsOf, solidOf, toPath, toRect } from './scenery'
+import { APART, armchair, armchairs, chairsNeed, fill, loungeLong, loungeNeeds, type Path, type Prop, type Rect, type Round, type Seat, seatsOf, solidOf, toPath, toRect } from './scenery'
 import { areaOf, type BoardConfig, type Config, type ExtraSpot, type Offset, type Person } from './types'
 
 export type Point = { x: number; z: number; facing: number }
@@ -6,8 +6,8 @@ export type Point = { x: number; z: number; facing: number }
 export type Area = { id: string; name: string; color: string; kind: 'hall' | 'common' | 'team' | 'shared'; x: number; z: number; w: number; d: number; anchor: Offset; label: Offset & { most: number }; emblem?: Offset & { size: number } }
 export type Desk = { id: string; x: number; z: number }
 /**
- * A couch in an office, an open meeting room in the courtyard, or stools or a round of sofas in a common area. `turn` is
- * where a couch or a room looks; people sit at `seats`. `r` is how far it reaches, but a couch or a room is where its `rug` is.
+ * A lounge (couch) in an office, an open meeting room in the courtyard, a round of armchairs (sofas) in a
+ * common area, or stools at a table. `turn` is where it looks; people sit at `seats`. `r` is how far it reaches, but a lounge or a room is where its `rug` is.
  */
 export type Spot = { id: string; name: string; x: number; z: number; r: number; size: number; look: 'couch' | 'room' | 'stools' | 'sofas'; turn: number; seats: Seat[]; rug?: Rect; color?: string }
 /** The courtyard, around 0, 0: `w` and `d` to its edge, the low walls of its meeting rooms, and the small gardens in it. */
@@ -22,9 +22,9 @@ const DESK_W = 3.8
 const ROW_D = 4.8
 const EMBLEM = 3.8 // the logo on the floor of an office, at most
 const SPOT_GAP = 0.8 // between meeting spots in an office
-const COUCH_W = 6.6 // the lounge at the right of an office
-const COUCH_AT = 3.1 // from the right edge to the middle of that
-const RUG = 5.2 // how wide its rug is
+const COUCH_W = 7.2 // the lounge at the right of an office
+const COUCH_AT = 3.4 // from the right edge to the middle of that
+const RUG = 5.8 // how wide its rug is
 const GAP = 2.4 // between offices
 const NAME = 3.4 // before an area: its name, and who is inside
 const EDGE = 3 // of green around everything
@@ -35,7 +35,7 @@ const INNER = 9 // from the fountain to the meeting places, at least
 const WALK = 3 // between those and the garden in the middle
 const GALLERY = 4 // the way around the courtyard
 const BED = 2.8 // a small garden with one tree
-const ROW_CELL = 8.6 // for each added meeting spot that is not in the courtyard
+const ROW_CELL = 9.6 // for each added meeting spot that is not in the courtyard
 const SHAPE = 1.4 // how much wider than deep the map likes to be
 
 export const teamColor = (config: Config, team: string) => {
@@ -44,15 +44,20 @@ export const teamColor = (config: Config, team: string) => {
 }
 
 type Sized = Omit<Spot, 'x' | 'z' | 'seats' | 'rug'>
-// A meeting room: two rows of seats that look at each other over the tables, a wall behind, and open at the front.
+// A meeting room: two rows of armchairs that look at each other over the tables, a wall behind, and open at the front.
 const ROOM = 6.4 // at least
 const ROW_AT = 2.1 // from the middle to a row
-const roomRows = (size: number) => Math.ceil(size / 2)
-const roomNeeds = (size: number) => Math.max(ROOM, roomRows(size) + 2.6)
+const roomNeeds = (size: number) => Math.max(ROOM, chairsNeed(size, size > 6 ? 1.9 : APART) + 2.2)
+const roomLong = (wide: number) => wide - 1.6 // of that, for the armchairs
 const seatRadius = (size: number) => Math.max(1.05, (size * 1.4) / (Math.PI * 2))
-const groupsOf = (size: number) => Math.max(2, Math.round(size / 3)) // of sofas, with a way in between
-const sofaRadius = (size: number) => (size + groupsOf(size) * 1.3) / (Math.PI * 2) + 0.5
-const spotOf = (id: string, name: string, size: number, look: Spot['look']): Sized => ({ id, name, size, look, turn: 0, r: look === 'sofas' ? sofaRadius(size) + 0.95 : look === 'room' ? Math.hypot(ROW_AT, (roomRows(size) - 1) / 2 + 0.3) + 0.35 : seatRadius(size) + 0.8 })
+/** A round of armchairs is just wide enough that nobody's camera picture is over somebody else's. */
+function sofaRadius(size: number) {
+  for (let r = 2.4; ; r += 0.1) {
+    const at = Array.from({ length: size }, (_, i) => ((i + 0.5) / size) * Math.PI * 2).map((a) => [Math.sin(a) * r, Math.cos(a) * r])
+    if (at.every(([x, z], i) => at.slice(i + 1).every((b) => Math.abs(x - b[0]) > 2.35 || Math.abs(z - b[1]) > 2.6))) return r
+  }
+}
+const spotOf = (id: string, name: string, size: number, look: Spot['look']): Sized => ({ id, name, size, look, turn: 0, r: look === 'sofas' ? sofaRadius(size) + 0.95 : look === 'room' ? Math.max(...armchairs(size, roomLong(roomNeeds(size) - 0.6), ROW_AT).seats.map((p) => Math.hypot(p.x, p.z))) + 0.95 : seatRadius(size) + 0.8 })
 const sum = (all: number[]) => all.reduce((a, b) => a + b, 0)
 
 /** Above each other in columns, as many as fit in this depth. */
@@ -76,7 +81,7 @@ export function layOut(config: Config, shared: string[], extra: ExtraSpot[]): Pl
   const { sharedOffices } = config
   const spotsOf = (area: string, sizes: number[] | null, look: (size: number) => Spot['look']) => (sizes ?? []).map((size, i) => spotOf(`${area}/spot-${i + 1}`, '', size, look(size)))
   const commons = (config.commonAreas ?? []).map((c, i) => {
-    const spots = spotsOf(c.id, c.spots, (size) => (size > 6 ? 'sofas' : 'stools'))
+    const spots = spotsOf(c.id, c.spots, () => 'sofas')
     return {
       kind: 'common' as const, id: c.id, name: c.name, color: COMMON_COLORS[i % COMMON_COLORS.length], spots, center: c.center ?? 0,
       w: Math.max(12, sum(spots.map((s) => s.r * 2 + 1.6)) + 1.6), d: Math.max(9, ...spots.map((s) => s.r * 2 + 3.4)),
@@ -87,10 +92,10 @@ export function layOut(config: Config, shared: string[], extra: ExtraSpot[]): Pl
     ...Array.from({ length: sharedOffices.max }, (_, i) => ({ kind: 'shared' as const, id: `shared-${i + 1}`, name: `Shared ${i + 1}`, color: SHARED_COLOR, desks: sharedOffices.desks, sizes: sharedOffices.spots, center: 0 })),
   ].map(({ sizes, ...o }) => {
     const across = Math.ceil(Math.sqrt(o.desks))
-    const [first, ...spots] = spotsOf(o.id, sizes, () => 'stools') // the first is the couch
+    const [first, ...spots] = spotsOf(o.id, sizes, () => 'stools') // the first is the lounge
     const rows = Math.ceil(o.desks / across)
-    const d = Math.max(ROW_D * rows + 1 + (o.kind !== 'team' ? 0 : rows > 1 ? 1.6 : 3.4), first ? couchNeeds(first.size) : 0, ...spots.map((s) => s.r * 2 + 1.6))
-    const sofa = first && { ...first, look: 'couch' as const, turn: -half, r: Math.max(...couch(first.size, d).seats.map((p) => Math.hypot(p.x, p.z))) + 0.35 }
+    const d = Math.max(ROW_D * rows + 1 + (o.kind !== 'team' ? 0 : rows > 1 ? 1.6 : 3.4), first ? loungeNeeds(first.size) : 0, ...spots.map((s) => s.r * 2 + 1.6))
+    const sofa = first && { ...first, look: 'couch' as const, turn: -half, r: Math.max(...armchairs(first.size, loungeLong(d)).seats.map((p) => Math.hypot(p.x, p.z))) + 0.8 }
     const stacks = stacked(spots, d)
     return { ...o, across, sofa, stacks, d, w: Math.max(9, across * DESK_W + (sofa ? COUCH_W : 0) + sum(stacks.map((s) => s.w)) + 0.8) }
   })
@@ -131,7 +136,8 @@ export function layOut(config: Config, shared: string[], extra: ExtraSpot[]): Pl
   const addSpot = (spot: Sized, x: number, z: number, color: string, rug?: Rect) => {
     const { props, seats } = furnitureOf({ ...spot, x, z, rug }, color)
     plan.props.push(...props)
-    plan.spots.push({ ...spot, x, z, seats, ...(rug && { rug }) })
+    const r = Math.max(spot.r, ...seats.map((p) => Math.hypot(p.x - x, p.z - z) + 0.35)) // a room may be wider than it needs
+    plan.spots.push({ ...spot, r, x, z, seats, ...(rug && { rug }) })
   }
 
   // The courtyard. A place without a meeting room stays open.
@@ -438,47 +444,26 @@ function courtOf(needs: number[], deep: number) {
 /** What stands at a meeting spot, and where people sit on that. */
 function furnitureOf(spot: Omit<Spot, 'seats'>, color: string): { props: Prop[]; seats: Seat[] } {
   const { x, z, size, look, turn } = spot
-  if (look === 'couch') {
-    const { pieces, seats } = couch(size, spot.rug!.d + 1.1)
-    const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
-    const put = (dx: number, dz: number) => ({ x: x + dx * cos + dz * sin, z: z + dz * cos - dx * sin })
+  if (look === 'couch' || look === 'room') {
+    const room = look === 'room'
+    const { pieces, seats } = room ? armchairs(size, roomLong(spot.rug!.d), ROW_AT) : armchairs(size, loungeLong(spot.rug!.d + 1.1))
+    const way = room ? turn + half : turn // the rows go from the back of a room to its front
+    // More space at the front, to come in and for the words.
+    const slack = Math.min(room ? 0.3 : 0.45, Math.max(0, (spot.rug!.d - 0.7 - Math.max(...pieces.map((p) => Math.abs(p.x))) * 2) / 2 - 0.3))
+    const [sin, cos] = [Math.sin(way), Math.cos(way)]
+    const front = room ? { x: -Math.sin(turn) * slack, z: -Math.cos(turn) * slack } : { x: 0, z: -slack }
+    const put = (dx: number, dz: number) => ({ x: x + dx * cos + dz * sin + front.x, z: z + dz * cos - dx * sin + front.z })
     return {
-      props: pieces.map((p) => ({ ...p, ...put(p.x, p.z), turn: p.turn + turn, color })),
-      seats: seats.map((s) => ({ ...put(s.x, s.z), facing: s.facing + turn })),
+      props: pieces.map((p) => ({ ...p, ...put(p.x, p.z), turn: p.turn + way, color })),
+      seats: seats.map((s) => ({ ...put(s.x, s.z), facing: s.facing + way })),
     }
-  }
-  if (look === 'room') {
-    const rows = roomRows(size)
-    const [sin, cos] = [Math.sin(turn), Math.cos(turn)]
-    const put = (kind: string, dx: number, dz: number, way: number): Prop => ({ kind, x: x + dx * cos + dz * sin, z: z + dz * cos - dx * sin, turn: turn + way * half, size: 1, color })
-    const from = -0.3 - (rows - 1) / 2 // more room at the front, to come in
-    const seats: Seat[] = []
-    const tables = Math.max(1, Math.round(rows / 2))
-    const props = Array.from({ length: tables }, (_, i) => put('couch-table', 0, -0.3 + ((i + 0.5) / tables - 0.5) * rows, 1))
-    for (const way of [-1, 1]) {
-      const n = way < 0 ? rows : size - rows
-      for (let i = 0; i < n; i++) {
-        props.push(put('couch-seat', way * ROW_AT, from + i, -way))
-        const { x, z } = put('', way * (ROW_AT - 0.06), from + i, 0)
-        seats.push({ x, z, facing: turn - way * half })
-      }
-      for (const end of [from - 0.6, from + n - 0.4]) props.push(put('couch-arm', way * ROW_AT, end, -way))
-    }
-    return { props, seats }
   }
   if (look === 'sofas') {
-    const [r, groups] = [sofaRadius(size), groupsOf(size)]
-    const around = r - 0.5 // at the front of the seats, where they touch
-    const angles: number[] = []
-    let along = 0.65
-    for (let g = 0; g < groups; g++) {
-      for (let n = Math.floor(((g + 1) * size) / groups) - Math.floor((g * size) / groups); n > 0; n--) { angles.push((along + 0.5) / around); along++ }
-      along += 1.3
-    }
-    const seats = angles.map((a) => ({ x: x + Math.sin(a) * (r - 0.03), z: z + Math.cos(a) * (r - 0.03), facing: a + Math.PI }))
+    const r = sofaRadius(size)
+    const angles = Array.from({ length: size }, (_, i) => ((i + 0.5) / size) * Math.PI * 2) // the way in is at the front
     return {
-      props: [{ kind: 'round-table', x, z, turn: 0, size: Math.min(1.25, (around - 1) / 1.15), color }, ...angles.map((a) => ({ kind: 'couch-seat', x: x + Math.sin(a) * r, z: z + Math.cos(a) * r, turn: a + Math.PI, size: 1, color }))],
-      seats,
+      props: [{ kind: 'round-table', x, z, turn: 0, size: Math.min(1.6, (r - 1.6) / 1.15), color }, ...angles.flatMap((a) => armchair(x + Math.sin(a) * r, z + Math.cos(a) * r, a + Math.PI, color))],
+      seats: angles.map((a) => ({ x: x + Math.sin(a) * (r - 0.06), z: z + Math.cos(a) * (r - 0.06), facing: a + Math.PI })),
     }
   }
   const seats = Array.from({ length: size }, (_, seat) => {

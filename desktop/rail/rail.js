@@ -69,7 +69,7 @@ function inSettings(office) {
     const round = face(make('span', 'round'), office);
     const about = make('div', 'about');
     about.append(make('b', '', name), make('small', '', [office.server, office.connected ? 'connected' : 'not connected'].filter(Boolean).join(' · ')),
-      make('small', 'account', office.email ? `Signed in as ${office.email}` : office.name ? 'Not signed in' : ''));
+      make('small', 'account', office.email ? `Signed in ${office.email === 'the office password' ? 'with' : 'as'} ${office.email}` : office.name ? 'Not signed in' : ''));
     const leave = button('Leave…', 'leave', () => { leaving = office.id; listOffices(); list.querySelector('.keep').focus(); });
     leave.setAttribute('aria-label', `Leave ${name}`);
     item.append(round, about);

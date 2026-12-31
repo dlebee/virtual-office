@@ -182,7 +182,8 @@ export class Scene {
       if (!this.scrolled?.(e, this.controls.getDistance() > this.controls.maxDistance - 1)) this.zoom(e)
     }, { passive: false, capture: true })
     this.controls = new OrbitControls(this.camera, this.renderer.domElement)
-    this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
+    // The button that turns the view: on Windows the wheel, as the right one is for the menu there.
+    this.controls.mouseButtons = /Windows/.test(navigator.userAgent) ? { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: null } : { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
     this.controls.screenSpacePanning = false
     this.controls.minDistance = 7
     this.controls.maxDistance = 330
@@ -204,6 +205,7 @@ export class Scene {
 
     const canvas = this.renderer.domElement
     canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+    canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault() }) // or Windows scrolls by itself
     canvas.addEventListener('pointerdown', (e) => { this.press = { x: e.clientX, y: e.clientY } })
     canvas.addEventListener('pointerup', (e) => {
       if (!this.press || Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 5) return
@@ -516,7 +518,7 @@ export class Scene {
       const most = look === 'couch' ? 3 : look === 'room' ? (Math.abs(Math.sin(turn)) < 0.5 ? 4.4 : 2.7) : Math.max(r * 1.6, 3.2)
       // Between the tables of a couch, at the front of a room (before it, where that is at a side), or around.
       const front = !rug || look !== 'room' ? 0 : Math.abs(Math.sin(turn)) < 0.5 ? rug.w / 2 - 0.75 : rug.w / 2 + 0.2 + Math.min(width, most) / 2
-      const around = look === 'couch' ? { x: x - 0.75, z, w: 0, d: 0 } : front ? { x: x + Math.round(Math.sin(turn)) * front, z: z + Math.round(Math.cos(turn)) * front, w: 0, d: 0 } : { x, z, w: out, d: out }
+      const around = look === 'couch' ? { x: rug!.x, z: rug!.z + rug!.d / 2 - 0.75, w: 0, d: 0 } : front ? { x: x + Math.round(Math.sin(turn)) * front, z: z + Math.round(Math.cos(turn)) * front, w: 0, d: 0 } : { x, z, w: out, d: out }
       mesh.userData = { word: true, around }
       if (width > most) mesh.scale.setScalar(most / width)
       mesh.position.set(around.x, 0.1, around.z + around.d)
