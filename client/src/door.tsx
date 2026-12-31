@@ -61,18 +61,12 @@ export function Door() {
       setServer(there.server)
       if (openTo(there.server) === 'network' && accepted !== there.server) {
         setAccepted(there.server) // nothing is sent before they agree
-      } else if (invitation.value || there.door.auth.mode === 'google') {
+      } else {
         setPassword('')
         setThere(there)
-      } else if (!password) {
-        notice.value = 'This office needs a password.'
-      } else {
-        came(await connect(there, password))
-        setPassword('')
       }
     } catch (error) {
       notice.value = error instanceof Error ? error.message : String(error)
-      setPassword('')
     }
     setBusy(false)
   }
@@ -94,7 +88,7 @@ export function Door() {
           return enter(session, { ...known, team: teams.some((t) => t.id === known.team) ? known.team : '' })
         }
         came(session)
-        if (!session && there.door.auth.mode === 'google') setThere(there)
+        if (!session) setThere(there)
       } catch (error) {
         if (!remembering.current) return
         if (there?.door.auth.mode === 'google' && !(error instanceof NoAnswer)) {
@@ -133,6 +127,18 @@ export function Door() {
         <small>The invitation works once, for this computer.</small>
         <button class="gold" disabled={busy}>{busy ? 'Checking…' : 'Join'}</button>
         <button type="button" class="plain" onClick={restart}>Not now</button>
+        <p class="problem" role="status">{notice}</p>
+      </form>
+    )
+  }
+  if (!found && there?.door.auth.mode === 'password') {
+    const signIn = async () => { try { came(await connect(there, password)); restart() } finally { setPassword('') } }
+    return (
+      <form class="door" onSubmit={(e) => { e.preventDefault(); void trying(signIn) }}>
+        <h1>{there.door.company}</h1>
+        <label>Password<input name="password" type="password" required autofocus value={password} onInput={(e) => setPassword(e.currentTarget.value)} autocomplete="current-password" /></label>
+        <button class="gold" disabled={busy}>{busy ? 'Checking…' : 'Continue'}</button>
+        <button type="button" class="plain" onClick={restart}>Another office</button>
         <p class="problem" role="status">{notice}</p>
       </form>
     )
@@ -187,7 +193,7 @@ export function Door() {
             if (read) invitation.value = read
             else { invitation.value = undefined; setServer(text) }
           }} autocomplete="url" autocapitalize="off" spellcheck={false} /></label>
-        <label>Password<input name="password" type="password" placeholder="Not needed with Google" value={password} onInput={(e) => setPassword(e.currentTarget.value)} autocomplete="current-password" /></label>
+        <small>Then you sign in. Have an invitation? Paste its link here.</small>
         {warn && <p class="open" role="alert"><b>This connection is not encrypted (http).</b> Others on the network could see who is there and get into the office. Only go on if you trust the network.</p>}
         <button class="gold" disabled={busy}>{busy ? 'Checking…' : warn ? 'Go on without encryption' : 'Continue'}</button>
         <p class="problem" role="status">{notice}</p>

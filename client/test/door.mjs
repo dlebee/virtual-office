@@ -26,14 +26,22 @@ await finish(async () => {
     await page.waitForFunction(() => document.querySelector('[role=alert]') || document.querySelector('[role=status]')?.textContent.trim(), null, { timeout: 10000 })
     return warning.isVisible()
   }
+  /** Signs in, if the client found an office. */
+  async function password() {
+    await page.waitForFunction(() => document.querySelector('[role=alert], [name=password]') || document.querySelector('[role=status]')?.textContent.trim(), null, { timeout: 10000 })
+    if (!await page.getByLabel('Password').isVisible()) return
+    assert.ok(asked.every(([, method]) => method === 'GET'), 'something was sent before the password')
+    await page.getByLabel('Password').fill(PASSWORD)
+    await page.getByLabel('Password').press('Enter')
+  }
   /** Types the address and goes on once. Says where the client went, what it sent, and whether it warned. */
   async function type(address, answering = ['http:']) {
     await page.goto(site)
     asked = []
     answers = answering
     await page.getByLabel('Server').fill(address)
-    await page.getByLabel('Password').fill(PASSWORD)
-    await page.getByLabel('Password').press('Enter')
+    await page.getByLabel('Server').press('Enter')
+    await password()
     const warned = await over()
     assert.ok(!JSON.stringify(asked).includes(PASSWORD), `${address}: the password itself was sent`)
     return { origins: [...new Set(asked.map(([origin]) => origin))], sent: asked.filter(([, method, body]) => method !== 'GET' || body), warned }
@@ -93,12 +101,12 @@ await finish(async () => {
   // Somebody may insist on http, also elsewhere, but not without being told. Another address is another decision.
   assert.deepEqual(await type('http://office.example.com'), { origins: ['http://office.example.com'], sent: [], warned: true })
   await page.getByLabel('Server').fill('http://other.example.com')
-  await page.getByLabel('Password').fill(PASSWORD)
   await warning.waitFor({ state: 'detached' })
-  await page.getByLabel('Password').press('Enter')
+  await page.getByLabel('Server').press('Enter')
   assert.ok(await over(), 'no warning for the other address')
   assert.ok(asked.every(([, method]) => method === 'GET'), 'something was sent before they agreed')
-  await page.getByLabel('Password').press('Enter')
+  await page.getByLabel('Server').press('Enter')
+  await password()
   await page.waitForFunction(() => document.querySelector('[role=status]')?.textContent.trim())
   assert.deepEqual(asked.filter(([, method]) => method !== 'GET').map(([origin]) => origin), ['http://other.example.com'], 'agreeing did not sign in there')
   assert.ok(!JSON.stringify(asked).includes(PASSWORD), 'the password itself was sent')

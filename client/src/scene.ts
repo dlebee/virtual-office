@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { type Area, areaAt, fromOffset, isFree, type Plan, type Point, route, seatAt, spotAt, toOffset } from './plan'
+import { type Area, areaAt, fromOffset, isFree, type Plan, type Point, route, seatAt, seatNear, spotAt, toOffset } from './plan'
 import { bodyOf } from './avatars'
-import { furnish, hasModel, type Placed, slab, blob } from './furniture'
+import { blob, furnish, hasModel, type Placed, ribbon, slab, together } from './furniture'
 import { areaOf, type Offset } from './types'
 
 /** `pose` is what they do when they are there: an animation. */
@@ -35,6 +35,9 @@ const KEYS: Record<string, [ahead: number, right: number]> = {
 const PERSON = 0.95 // how close two people get
 const RUGS = ['#d9806c', '#6fae9b', '#e0a93b', '#a08ab8', '#5b9bd0', '#7f9648']
 const PATIENCE = 0.6 // seconds
+const NEAR_SEAT = 1.2 // units; whoever stops this close to a sofa or a bench sits down
+const ON_DESKS = ['lamp', 'books', 'plant', 'cactus', 'duck', 'globe', 'picture', 'headphones', 'rocket', 'blocks']
+const DESK_PLACES = [[-0.74, 0.18], [0.76, 0.2], [-0.72, -0.18]]
 const WOOD = 0xc9a06f
 const INK = 0x1b2a41
 const PAPER = 0xfaf7f0
@@ -101,7 +104,7 @@ export class Scene {
   private building = new THREE.Group()
   private signs = new THREE.Group()
   private targets: THREE.Object3D[] = []
-  private plan: Plan = { areas: [], desks: [], spots: [], benches: [], scenery: { paths: [], lawns: [], ponds: [], props: [], solid: [] } }
+  private plan: Plan = { areas: [], desks: [], spots: [], hangouts: [], solid: [], seats: [], scenery: { paths: [], lawns: [], ponds: [], decks: [], props: [] } }
   private readonly furniture = new THREE.Group()
   private readonly desks = new THREE.Group()
   private desksShown = ''
@@ -216,7 +219,7 @@ export class Scene {
     this.targets = []
     for (const area of plan.areas) this.addArea(area)
     if (first) this.addGrounds()
-    const placed: Placed[] = [...plan.scenery.props, ...plan.benches]
+    const placed: Placed[] = [...plan.scenery.props, ...plan.hangouts]
     const colorOf = (id: string) => plan.areas.find((a) => a.id === areaOf(id))?.color
     for (const desk of plan.desks) this.addTarget(desk.id, new THREE.BoxGeometry(2, 1.2, 2.4), desk.x, 0.6, desk.z - 0.75)
     plan.spots.forEach((spot, i) => {
@@ -256,7 +259,17 @@ export class Scene {
     const shown = JSON.stringify(placed)
     if (shown === this.desksShown) return
     this.desksShown = shown
-    void furnish(this.desks, placed)
+    // Small things on them, always the same for a desk.
+    const things = placed.flatMap(({ x, z, kind, color }, i): Placed[] => {
+      let seed = [...this.plan.desks[i].id].reduce((sum, c) => (Math.imul(sum, 31) + c.charCodeAt(0)) >>> 0, 7)
+      const left = [...ON_DESKS]
+      return DESK_PLACES.slice(0, 2 + (seed % 2)).map(([dx, dz]) => {
+        seed = (Math.imul(seed, 1103515245) + 12345) >>> 0
+        const [thing] = left.splice((seed >>> 8) % left.length, 1)
+        return { kind: `on-${thing}`, x: x + dx, z: z + dz, y: kind === 'desk' ? 0.68 : 0.75, turn: Math.PI + (((seed >>> 16) % 10) - 5) / 12, size: 1.1, color }
+      })
+    })
+    void furnish(this.desks, [...placed, ...things])
   }
 
   /** Something to click on, which is not drawn itself. */
@@ -272,10 +285,12 @@ export class Scene {
 
   private addGrounds() {
     const { areas: [ground], scenery } = this.plan
-    this.grounds.add(slab(ground, 6, 0.8, 0xdcc79c, 0))
-    for (const path of scenery.paths) this.grounds.add(slab(path, Math.min(path.w, path.d) * 0.3, 0.04, 0xeeddbd, 0.03))
-    for (const lawn of scenery.lawns) this.grounds.add(blob(lawn, 0xa3b56b, 0.03))
-    for (const pond of scenery.ponds) this.grounds.add(blob({ ...pond, r: pond.r * 1.13 }, 0xe3cd9d, 0.045), blob(pond, 0x86c0c4, 0.06))
+    this.grounds.add(slab({ ...ground, w: ground.w + 0.8, d: ground.d + 0.8 }, 7, 0.9, 0xc9a877, -0.25), slab(ground, 7, 0.3, 0xb3c67a, 0))
+    this.grounds.add(...together([
+      ...scenery.lawns.map((lawn) => blob(lawn, lawn.dark ? 0xa2b968 : 0xc1d08a, 0.012, 1.4)),
+      ...scenery.paths.map((path) => ribbon(path, 0xeedfbd, 0.02)),
+      ...scenery.ponds.flatMap((pond) => [blob({ ...pond, r: pond.r * 1.22 }, 0xe8d6a8, 0.028), blob({ ...pond, r: pond.r * 1.08 }, 0x86c6cc, 0.036), blob({ ...pond, r: pond.r * 0.8 }, 0x9bd3d6, 0.042)]),
+    ]))
   }
 
   private addArea({ x, z, w, d, color, kind, name }: Area) {
@@ -285,14 +300,14 @@ export class Scene {
         mesh.material.color.lerp(new THREE.Color(PAPER), pale)
         this.building.add(mesh)
       }
-      floor(0.5, 0.03, 0.3)
-      floor(0, 0.045, 0.62)
+      floor(0.5, 0.03, 0.15)
+      floor(0, 0.045, 0.52)
     }
     const { mesh, width } = lettering(name, 1.9, '#1b2a41')
     mesh.rotation.x = -Math.PI / 2
     // In front of an office.
-    if (kind === 'hall') mesh.position.set(this.plan.areas[0].anchor.x + width / 2, 0.06, 4.6)
-    else if (kind === 'common') mesh.position.set(x, 0.06, z + d / 2 + 1.4)
+    if (kind === 'hall') mesh.position.set(0, 0.06, this.plan.areas[0].anchor.z + 3)
+    else if (kind === 'common') mesh.position.set(x - w / 2 + width / 2, 0.06, z + d / 2 + 1.4)
     else mesh.position.set(x - w / 2 + width / 2, 0.06, z < 0 ? z + d / 2 + 1.6 : z - d / 2 - 3)
     this.building.add(mesh)
   }
@@ -352,7 +367,8 @@ export class Scene {
       if (figure.id === this.walker?.id && (figure.walked || performance.now() - this.drove < 400)) {
         robot.place = figure.place // they are where the keys took them
         robot.pose = 'Idle'
-        if (figure.walked && robot.path.length && !this.followee) { // we were on our way to a seat that we already left
+        if (figure.walked) this.rest(robot, target)
+        if (figure.walked && robot.path.length && !this.followee && robot.path[robot.path.length - 1].distanceTo(target) > 0.1) { // we were on our way to a seat that we already left
           robot.path = []
           this.settled = false
         }
@@ -368,6 +384,7 @@ export class Scene {
       robot.stuck = 0
       if (!figure.walked) robot.facing = figure.facing
       robot.pose = figure.pose
+      if (figure.walked) this.rest(robot, target)
       robot.place = figure.place
     }
   }
@@ -421,6 +438,15 @@ export class Scene {
     robot.speed = robot.root.position.distanceTo(robot.path[0]) / LAG
     robot.running = running
     robot.pose = 'Idle'
+    this.rest(robot, robot.path[0])
+  }
+
+  /** Who is exactly on a sofa or a bench sits there. Everybody sees that from where they are. */
+  private rest(robot: Robot, at: THREE.Vector3) {
+    const seat = seatNear(this.plan, at, 0.03)
+    if (!seat) return
+    robot.pose = 'Sit'
+    robot.facing = seat.facing
   }
 
   /** Somebody walked away from where they should have been. */
@@ -531,6 +557,16 @@ export class Scene {
       this.showPeople(this.figures)
       return
     }
+    const seat = settled && !leader && !spotAt(this.plan, here) ? seatNear(this.plan, here, NEAR_SEAT) : undefined
+    if (seat && !this.isTaken(robot, seat.x, seat.z)) {
+      const at = new THREE.Vector3(seat.x, 0, seat.z)
+      if (here.distanceTo(at) > 0.03) robot.path = [at]
+      this.rest(robot, at)
+      this.report = ''
+      this.moved(walker.id, at)
+      walker.walked(areaAt(this.plan, at), toOffset(this.plan, areaAt(this.plan, at), at), '', false)
+      return
+    }
     const area = areaAt(this.plan, here)
     const spot = spotAt(this.plan, here)?.id ?? ''
     const joined = spot && (robot.place === spot || (settled && !leader && walker.hasRoom(spot))) ? spot : ''
@@ -591,7 +627,7 @@ export class Scene {
         [Math.min(...this.plan.areas.map(low)), Math.max(...this.plan.areas.map(high))]
       const [left, right] = edges((a) => a.x - a.w / 2, (a) => a.x + a.w / 2)
       const [top, bottom] = edges((a) => a.z - a.d / 2, (a) => a.z + a.d / 2)
-      box = { x: (left + right) / 2, z: (top + bottom) / 2 + 0.6, w: right - left, d: bottom - top }
+      box = { x: (left + right) / 2, z: (top + bottom) / 2 + (bottom - top) * 0.045, w: right - left, d: bottom - top } // the buttons are below
     }
     const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
     this.goal = {
@@ -668,6 +704,7 @@ export class Scene {
       if (!spot) continue
       at.set(spot.x, 3.6, spot.z).project(this.camera)
       pin.style.visibility = at.z < 1 ? 'visible' : 'hidden'
+      pin.style.zIndex = '101' // over every card, to join also when people are in front of it
       pin.style.transform = `translate(${((at.x + 1) / 2) * w}px, ${((1 - at.y) / 2) * h}px) translate(-50%, -100%)`
     }
     for (const [id, card] of this.cards) {

@@ -58,7 +58,7 @@ for (const signal of ['SIGTERM', 'SIGHUP']) process.on(signal, () => void Promis
 export async function launch(...args) {
   const browser = await chromium.launch({
     channel: 'chrome',
-    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--use-angle=metal', ...args],
+    args: ['--mute-audio', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--use-angle=metal', ...args],
   })
   browsers.push(browser)
   return browser
@@ -95,7 +95,7 @@ export async function open(browser, url) {
 }
 
 export async function signIn(page, password = PASSWORD) {
-  await page.getByRole('button', { name: 'Continue' }).waitFor()
+  await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Continue' }).click()
 }

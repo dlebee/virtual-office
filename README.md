@@ -5,7 +5,8 @@ It is an experiment, and "3d virtual office" is only a code name.
 
 - `server/`: the Go server. It knows who is where, and runs LiveKit for calls.
 - `client/`: what people see (Preact and Three.js).
-- `desktop/`: the app around it, for macOS and Windows (Go and Wails).
+- `desktop/`: the app around it (Go). Wails makes its window on macOS and Windows. On Linux it is a window of Chrome or
+  Chromium, as the WebKit of Ubuntu and Debian has no calls.
 - `deploy/`: how to host the server.
 
 ## Start it
@@ -18,7 +19,7 @@ make desktop    # the app; type localhost:8090 as the server
 ```
 
 `make package` only makes the app, in `desktop/bin`. `make test` tests the server and the client, and needs Chrome.
-`make test-desktop` tests the app itself, with real windows. `make client` shows the client in a browser, for working on it.
+`make test-desktop` tests the app itself, with real windows, and `make test-linux` the Linux one, in Docker. `make client` shows the client in a browser, for working on it.
 
 The app from `make package` is not signed by a known developer. On another Mac, open it once, then allow it in
 System Settings > Privacy & Security. macOS asks for the camera and the microphone again after every new build.
@@ -39,7 +40,7 @@ configuration.
 when everyone leaves.
 
 **Several offices.** The bar at the left has every office you are in, and + adds one. All of them stay connected and send
-notifications, but only one at a time has the camera and the microphone. Cmd+1 to Cmd+9 (Ctrl on Windows) change
+notifications, but only one at a time has the camera and the microphone. Cmd+1 to Cmd+9 (Ctrl elsewhere) change
 between them. On a Mac, closing the window ends your call, and messages still arrive.
 
 **Walking.** WASD or the arrow keys, with Shift to run and Space to jump. Stop on a meeting spot to join it and sit down.
