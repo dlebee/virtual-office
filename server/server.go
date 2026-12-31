@@ -60,8 +60,9 @@ type link struct {
 	reacting *rate.Limiter
 	person   *Person
 	out      chan []byte
-	room     string      // admitted to LiveKit
-	email    string      // verified by Google
+	room     string // admitted to LiveKit
+	email    string // verified by Google
+	admin    bool
 	offer    callMessage // current choice before joining
 	waits    bool        // for a video server, to go on
 	close    func(websocket.StatusCode, string)
@@ -269,7 +270,7 @@ func (s *Server) join(l *link, hello request) error {
 	if old := s.links[id]; old != nil {
 		old.close(closedElsewhere, "opened in another window")
 	}
-	l.email = who.Email
+	l.email, l.admin = who.Email, s.isAdmin(who)
 	l.person = s.building.come(person)
 	l.person.Avatar, l.person.Color = hello.Avatar, hello.Color
 	s.building.giveDesk(l.person)
@@ -379,6 +380,8 @@ func (s *Server) handle(l *link, req request) {
 		return
 	case "ghost-ask", "ghost-agree", "ghost-accept", "ghost-leave":
 		err = s.ghost(l, req)
+	case "robot":
+		err = s.callRobot(l)
 	case "invite":
 		err = s.invite(l, req.Person)
 	default:

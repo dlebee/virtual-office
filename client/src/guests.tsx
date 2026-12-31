@@ -2,6 +2,7 @@ import { Copy, X } from 'lucide-preact'
 import { useEffect, useState } from 'preact/hooks'
 import { IconButton, Popup } from './controls'
 import { newInvitation } from './keys'
+import { callRobot, robot, state } from './office'
 import { type Guest, guests, invitationLink, openTo, type Session } from './server'
 
 const TIMES: [number, string][] = [[1, '1 day'], [7, '1 week'], [30, '1 month'], [0, 'until removed']]
@@ -81,6 +82,10 @@ export function GuestList({ session, close }: { session: Session; close: () => v
         </form>
       )}
       {problem && <p class="problem" role="alert">{problem}</p>}
+      <div class="row robot">
+        <span><b>Test robot</b><small>Nobody around? It walks in, comes to your meeting spot and copies your moves. It has no camera, sound or chat.</small></span>
+        <button type="button" onClick={callRobot}>{state.value?.people.some((p) => p.id === robot) ? 'Send away' : 'Call it'}</button>
+      </div>
       <small>An invitation works once, on one computer. Removing a guest ends their visit at once.</small>
       <button type="button" onClick={close}>Close</button>
     </Popup>

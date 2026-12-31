@@ -206,6 +206,9 @@ export const rest = (area: string, at: Offset) => send({ type: 'rest', area, at 
 export function go(place: string, seat?: number) {
   send({ type: place.includes('/desk-') ? 'desk' : 'spot', place, seat })
 }
+/** For admins: somebody to try the office with. Calls it, or sends it away. */
+export const robot = 'test-robot'
+export const callRobot = () => send({ type: 'robot' })
 export const goBack = () => send({ type: 'back' })
 /** Moves us to a free desk in another of our departments. The one we had is free then. */
 export function sitIn(team: string) {

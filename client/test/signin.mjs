@@ -233,6 +233,13 @@ await finish(async () => {
   await guest.getByText('your visit is over').waitFor(); await shot(guest, '16-visit-over')
   assert.equal(await guest.evaluate(() => localStorage.getItem('office.login')), null)
 
+  // The robot, for who is alone: it comes along to the meeting spot, copies what they do, and goes when it is told to
+  const robot = (what, check) => until(boss, `the robot ${what}`, (check) => { const { people } = window.office.state.value; const r = people.find((p) => p.id === 'test-robot'); return new Function('r', 'boss', `return ${check}`)(r, people.find((p) => p.id === window.office.me.value)) }, check)
+  await boss.getByRole('button', { name: 'Call it' }).click()
+  await robot('is at the spot', 'r?.spot && r.spot === boss.spot'); await shot(boss, '17-robot')
+  await boss.getByRole('button', { name: 'Send away' }).click()
+  await robot('is gone', '!r')
+
   // restart: everybody else comes back by themselves
   for (const p of [boss, mac, studio]) p.leaving = true
   await stopOffice(); await startOffice(PORT)

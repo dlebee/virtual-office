@@ -136,6 +136,9 @@ type "Desktop app" in Google Cloud, and put its id and secret in `server/.env` (
 `OFFICE_URL`: every address that people type for the office. The sign-in is made for the address that you typed, so
 another office cannot use it here.
 
+**Trying it alone.** Admins can call a test robot under Guests. It comes to their meeting spot, accepts invitations and copies their moves.
+It leaves with them, or after half an hour.
+
 **Guests**, with Google only. The `admins` in `office.yaml` invite them by name, for some time, with a link and a code. Both
 are needed, they work once and for one computer, and five wrong codes lock them. Set `OFFICE_STORE=file`, or a restart
 forgets the guests. Guests type their full name when they join, and are shown with it and “(guest)”.

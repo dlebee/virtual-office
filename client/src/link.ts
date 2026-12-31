@@ -5,6 +5,7 @@ import type { CallInfo, Offset, State } from './types'
 export type SealedMessage = { from: string; name: string; at: number; body: string }
 
 type Request =
+  | { type: 'robot' }
   | { type: 'provider'; place: string; provider: 'livekit' | 'meet' }
   | { type: 'join-livekit'; place: string }
   | { type: 'desk' | 'spot'; place: string; seat?: number }
