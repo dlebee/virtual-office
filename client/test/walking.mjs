@@ -73,7 +73,7 @@ await finish(async () => {
   await steady(me)
   const goal = { x: office.x, z: office.label.z + 0.7 } // in front of the office, where its name is
   await clickAt(me, goal.x, 0, goal.z, 'right')
-  assert.ok(await me.evaluate(() => window.office.scene.heading), 'does not go where it was clicked')
+  await until(me, 'I go where it was clicked', () => window.office.scene.heading)
   await until(me, 'I get to where I clicked', () => !window.office.scene.heading && window.office.scene.settled)
   const got = await where(me, 'Me')
   assert.ok(Math.hypot(got.x - goal.x, got.z - goal.z) < 1, `not where I clicked: ${JSON.stringify({ got, goal })}`)

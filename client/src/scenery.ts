@@ -92,10 +92,9 @@ export function fill(ground: Rect, busy: Rect[], paths: Path[]): Prop[] {
   const props: Prop[] = []
   for (let i = 0; i < ground.w * ground.d * 0.35; i++) {
     const [x, z] = [ground.x + between(-0.5, 0.5) * ground.w, ground.z + between(-0.5, 0.5) * ground.d]
-    const room = Math.min(
-      ground.w / 2 - Math.abs(x - ground.x), ground.d / 2 - Math.abs(z - ground.z), ...busy.map((b) => toRect(b, x, z)), ...paths.map((p) => toPath(p, x, z)),
-      ...props.map((o) => Math.hypot(o.x - x, o.z - z) - (o.kind === 'meadow' ? 1.1 : o.kind === 'bush' ? 0.9 : 1.3)),
-    )
+    let room = Math.min(ground.w / 2 - Math.abs(x - ground.x), ground.d / 2 - Math.abs(z - ground.z))
+    const free = <T>(list: T[], far: (o: T) => number) => { for (const o of list) if ((room = Math.min(room, far(o))) <= 0.75) return false; return true }
+    if (!free(busy, (b) => toRect(b, x, z)) || !free(paths, (p) => toPath(p, x, z)) || !free(props, (o) => Math.hypot(o.x - x, o.z - z) - (o.kind === 'meadow' ? 1.1 : o.kind === 'bush' ? 0.9 : 1.3))) continue
     if (room > 1.25 && roll() < 0.6) props.push(put(roll() < 0.7 ? 'tree' : 'birch', x, z, between(0, 6), any(LEAVES, 1.6), between(0.85, 1.1)))
     else if (room > 0.95 && roll() < 0.5) props.push(put('bush', x, z, between(0, 6), any([...LEAVES.slice(0, 4), ...BLOSSOMS], 1.4), between(0.75, 1)))
     else if (room > 0.75) props.push(put('meadow', x, z, between(0, 6), any(BLOSSOMS), between(0.4, 0.55)))

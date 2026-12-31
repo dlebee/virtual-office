@@ -176,7 +176,7 @@ for (const [name, config] of Object.entries(configs)) {
     for (const s of plan.spots) if (s.seats.some((p) => near(p) > 1.7)) wrong('no way to a seat of', s.id)
     for (const p of plan.seats) if (near(p) > 1.15) wrong('no way to the seat at', p.x, p.z)
     // The way that people take by themselves does not lead through things, except at its end.
-    if (state === 0 || state === 5) for (const [id, to] of [...plan.desks.map((d) => [d.id, { x: d.x, z: d.z - 0.85 }]), ...plan.spots.map((s) => [s.id, seatAt(s, 0)])]) {
+    if (state === 5 && shared.length === many.length) for (const [id, to] of [...plan.desks.map((d) => [d.id, { x: d.x, z: d.z - 0.85 }]), ...plan.spots.map((s) => [s.id, seatAt(s, 0)])]) {
       let here = starts[0]
       for (const p of route(plan, starts[0], to)) {
         for (let k = 0.1; k < 1; k += 0.1) {

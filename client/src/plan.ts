@@ -398,10 +398,10 @@ function courtOf(radii: number[], deep: number) {
   })]
   const props: Prop[] = []
   const put = (kind: string, x: number, z: number, turn = 0, color?: string, size = 1) => props.push({ kind, x, z, turn, size, color })
-  four.forEach(([sx, sz], n) => {
+  four.forEach(([sx, sz]) => {
     put('lantern', sx * (inner.x - 0.45), sz * (inner.z - 0.45))
     // Trees where the garden is far enough from the fountain, and lawn in between.
-    let i = n
+    let i = 0
     for (let a = inner.x - 1; a > AVENUE + 0.6; a -= 2.1) for (let b = inner.z - 1; b > AVENUE + 0.6; b -= 2.1) {
       if (Math.hypot(a, b) < PLAZA + 1 || (a > inner.x - 1.6 && b > inner.z - 1.6)) continue
       if (i++ % 2 === 0) put('orange-tree', sx * a, sz * b)

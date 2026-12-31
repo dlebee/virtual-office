@@ -141,7 +141,10 @@ export const arrived = (page, name) => until(page, `${name} gets there`, (name) 
 
 /** The view does not move anymore. */
 export const steady = (page) => until(page, 'the view stands still', () => {
-  const { camera, goal, following } = window.office.scene
+  const { camera, renderer, goal, following } = window.office.scene
+  const { frame } = renderer.info.render
+  if (frame < window.lastFrame + 2) return false // a busy computer draws less often than we look
+  window.lastFrame = frame
   const now = [...camera.position.toArray(), innerWidth].map((n) => n.toFixed(2)).join()
   const same = window.lastView === now
   window.lastView = now

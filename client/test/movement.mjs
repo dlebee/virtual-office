@@ -36,23 +36,24 @@ await finish(async () => {
       if (far > 0 && delta > 0) window.speeds.push(far / delta)
     }
   })
-  async function speedOf(move) {
+  async function speedOf(move, key = 'KeyA') {
     await me.evaluate(() => { window.speeds = [] })
-    await me.keyboard.down('KeyA')
+    await me.keyboard.down(key)
     await Promise.all([moves(me, move), moves(ben, move)])
     await until(me, 'some steps', () => window.speeds.length >= 5)
     const speed = await me.evaluate(() => window.speeds.sort((a, b) => a - b)[Math.floor(window.speeds.length / 2)])
-    await me.keyboard.up('KeyA')
+    await me.keyboard.up(key)
     await Promise.all([moves(me, 'Idle'), moves(ben, 'Idle')])
     return speed
   }
+  await goTo(ben, 'product/desk-1') // out of the way
   const start = await place(me)
   const walking = await speedOf('Walk')
+  assert.ok((await place(me)).x < start.x - 1, 'Me did not get anywhere')
   await me.keyboard.down('Shift')
-  const running = await speedOf('Run')
+  const running = await speedOf('Run', 'KeyD') // back, as the map ends somewhere
   await me.keyboard.up('Shift')
   assert.ok(running > walking * 1.3, `running is not faster: ${running} and ${walking}`)
-  assert.ok((await place(me)).x < start.x - 1, 'Me did not get anywhere')
   await arrived(ben, 'Me')
   near(await place(ben), await place(me), 'Ben sees Me somewhere else')
   await speedOf('Walk') // without Shift again
