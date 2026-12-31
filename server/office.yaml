@@ -25,6 +25,10 @@ keep_desks_days: 14
 chat_history: 200
 keep_chats_days: 30
 
+# 3D models that float over the fountain and turn slowly, such as your logo: .glb files next to this one, from bottom to
+# top. As holograms they are made of light, in the colors of the model. Leave this out for the fountain alone.
+# centerpiece: { models: [logo.glb], hologram: true }
+
 # Only with OFFICE_AUTH=google: who gets in.
 #   example.com          whoever has a Google account of that company, without its subdomains
 #   "*.example.com"      its subdomains, one level: eu.example.com, but not example.com; the quotes are needed

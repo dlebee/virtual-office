@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { Centerpiece, type CenterpieceConfig } from './centerpiece'
 import { type Area, areaAt, fromOffset, isFree, openNear, type Plan, type Point, route, seatAt, seatNear, spotAt, toOffset } from './plan'
 import { bodyOf } from './avatars'
 import { blob, furnish, hasModel, type Placed, ribbon, slab, together } from './furniture'
@@ -208,7 +209,16 @@ export class Scene {
     this.renderer.setAnimationLoop(() => this.frame())
   }
 
+  private centerpiece?: Centerpiece
+  /** What this office has over the middle of its map. */
+  showCenterpiece(server: string, config?: CenterpieceConfig | null) {
+    this.centerpiece?.end()
+    this.centerpiece = config?.models.length ? new Centerpiece(server, config) : undefined
+    if (this.centerpiece) this.scene.add(this.centerpiece.group)
+  }
+
   end() {
+    this.centerpiece?.end()
     this.renderer.setAnimationLoop(null)
     this.sizes.disconnect()
     this.listening.abort()
@@ -794,6 +804,7 @@ export class Scene {
       if (!this.covered) robot.mixer?.update(delta)
     }
     if (this.covered) return
+    this.centerpiece?.frame(delta)
     this.renderer.render(this.scene, this.camera)
     this.placeCards()
   }

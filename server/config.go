@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -20,6 +21,8 @@ type Config struct {
 	KeepDesksDays int          `yaml:"keep_desks_days" json:"keepDesksDays"`
 	ChatHistory   int          `yaml:"chat_history" json:"chatHistory"`
 	KeepChatsDays int          `yaml:"keep_chats_days" json:"keepChatsDays"`
+
+	Centerpiece *Centerpiece `yaml:"centerpiece" json:"centerpiece,omitempty"`
 
 	// Who gets in with OFFICE_AUTH=google, and who of them may invite guests. Not for clients.
 	Google struct {
@@ -65,6 +68,11 @@ func loadConfig(path string) (*Config, error) {
 	config.fill()
 	if err := config.check(); err != nil {
 		return nil, fmt.Errorf("%s:\n%w", path, err)
+	}
+	if config.Centerpiece != nil {
+		if err := config.Centerpiece.load(filepath.Dir(path)); err != nil {
+			return nil, fmt.Errorf("%s:\n%w", path, err)
+		}
 	}
 	return &config, nil
 }

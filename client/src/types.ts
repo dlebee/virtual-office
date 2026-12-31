@@ -1,3 +1,5 @@
+import type { CenterpieceConfig } from './centerpiece'
+
 export type CommonArea = { id: string; name: string; spots: number[] | null }
 export type Team = { id: string; name: string; desks: number; spots: number[] | null }
 export type Config = {
@@ -9,6 +11,8 @@ export type Config = {
   sharedOffices: { max: number; desks: number; spots: number[] | null }
   commonAreas: CommonArea[] | null
   teams: Team[] | null
+  /** Missing in most offices, and on older servers. */
+  centerpiece?: CenterpieceConfig | null
 }
 
 export type Offset = { x: number; z: number }

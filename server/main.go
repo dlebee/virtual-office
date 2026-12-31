@@ -120,6 +120,7 @@ func routes(server *Server, mediaPort int) http.Handler {
 	mux.HandleFunc("GET /api/door", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, map[string]any{"company": server.config.Company, "auth": server.auth.Describe(), "protocol": protocol, "version": version})
 	})
+	mux.HandleFunc("GET /api/centerpiece/{n}", server.config.Centerpiece.serve)
 	mux.HandleFunc("POST /api/login", server.serveLogin)
 	mux.HandleFunc("POST /api/renew", server.serveRenew)
 	mux.HandleFunc("POST /api/guests", server.serveGuests)
@@ -150,7 +151,7 @@ func routes(server *Server, mediaPort int) http.Handler {
 	// every request has to bring the password or a token itself.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/join/") {
-			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Cache-Control", "no-store") // unless it says something else
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Access-Control-Allow-Origin", "*")

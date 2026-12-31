@@ -196,6 +196,7 @@ export function OfficeView({ session }: { session: Session }) {
   }, [scene, now, plan])
   useEffect(() => setOnMap(false), [meeting])
   useEffect(() => { if (ghostNow) notice.value = '' }, [ghostNow]) // they answered
+  useEffect(() => { scene?.showCenterpiece(session.server, config.centerpiece) }, [scene, session])
   useEffect(() => { if (mine) scene?.follow(mine.id, spotNow) }, [scene, spotNow, mine?.id, mine?.desk])
   useEffect(() => { if (scene) scene.covered = inGrid || !onScreen.value }, [scene, inGrid, onScreen.value])
   const wasSideBySide = useRef(false)
