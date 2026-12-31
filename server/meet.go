@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"golang.org/x/oauth2"
 	"net/http"
 	"regexp"
+	"slices"
 	"time"
+
+	"golang.org/x/oauth2"
 )
 
+// meetSession is somebody's permission to create calls in Google Meet. They give it inside the office, if they want to.
+// Signing in never asks for it, and everything else works without it.
 type meetSession struct {
 	source oauth2.TokenSource
 	until  time.Time
@@ -23,8 +27,78 @@ type meeting struct {
 	invited        map[string]bool
 }
 
+var meetAddress = "https://meet.googleapis.com/v2/"
 var meetCode = regexp.MustCompile(`^[a-z]{3}-[a-z]{4}-[a-z]{3}$`)
 var spaceName = regexp.MustCompile(`^spaces/[a-zA-Z0-9_-]+$`)
+
+// serveMeet takes the permission of somebody who is signed in already. It has to be the same Google account.
+func (s *Server) serveMeet(google *googleAuth) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !slices.Contains(s.config.Providers, "meet") {
+			http.Error(w, "this office has no Google Meet", http.StatusNotFound)
+			return
+		}
+		var login Login
+		if !read(w, r, &login) || !fits(w, login.app) {
+			return
+		}
+		s.mu.Lock()
+		who, _, err := s.admit(login.Token)
+		s.mu.Unlock()
+		if err != nil || who.Email == "" {
+			http.Error(w, "sign in to the office with Google first", http.StatusUnauthorized)
+			return
+		}
+		var source oauth2.TokenSource
+		account, err := google.identify(r.Context(), login, &source)
+		switch {
+		case err != nil:
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		case account.Email != who.Email:
+			http.Error(w, "choose the Google account that you use in this office", http.StatusForbidden)
+			return
+		case source == nil:
+			http.Error(w, "Google Meet was not allowed; the calls of the office still work", http.StatusForbidden)
+			return
+		}
+		s.mu.Lock()
+		if s.meetSessions == nil {
+			s.meetSessions = map[string]meetSession{}
+		}
+		s.meetSessions[who.Email] = meetSession{source, time.Now().Add(tokenLife)}
+		for _, m := range s.meetings {
+			delete(m.failed, who.Email)
+		}
+		s.update()
+		s.mu.Unlock()
+		respond(w, struct{}{})
+	}
+}
+
+// canMeet says whether this person can create a call in Google Meet.
+func (s *Server) canMeet(l *link) bool {
+	session := s.meetSessions[l.email]
+	return l.email != "" && session.source != nil && time.Now().Before(session.until)
+}
+
+func (s *Server) anyoneCanMeet(place string) bool {
+	for _, l := range s.links {
+		if s.roomOf(l.person) == place && s.canMeet(l) {
+			return true
+		}
+	}
+	return false
+}
+
+// firstProvider is the one of the office, but nobody waits for Google Meet if there are calls here.
+func (s *Server) firstProvider(place string) string {
+	first := s.config.Providers[0]
+	if first == "meet" && slices.Contains(s.config.Providers, "livekit") && !s.anyoneCanMeet(place) {
+		return "livekit"
+	}
+	return first
+}
 
 // The first authorized occupant creates one space. Never wait on Google under the office lock.
 func (s *Server) createMeet(l *link, place string, m *meeting, source oauth2.TokenSource) {
@@ -46,8 +120,13 @@ func (s *Server) createMeet(l *link, place string, m *meeting, source oauth2.Tok
 			if m.failed == nil {
 				m.failed = map[string]bool{}
 			}
-			m.failed[l.meetSession] = true
-			s.send(l, errorMessage{"error", "Google couldn't create a Meet. Check Meet API access or sign in again."})
+			m.failed[l.email] = true
+			says := "Google could not create a Meet. The Google Meet API may be off, or the permission is over."
+			if slices.Contains(s.config.Providers, "livekit") {
+				m.provider = "livekit"
+				says += " This spot uses the call of the office."
+			}
+			s.send(l, errorMessage{"error", says})
 		}
 	}
 	s.update()
@@ -69,7 +148,7 @@ func (s *Server) inviteMeet(place string, m *meeting, l *link) {
 func (s *Server) meetPost(ctx context.Context, path string, source oauth2.TokenSource, body, result any) bool {
 	base := s.meetAPI
 	if base == "" {
-		base = "https://meet.googleapis.com/v2/"
+		base = meetAddress
 	}
 	data, err := json.Marshal(body)
 	if err != nil {

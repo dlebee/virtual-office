@@ -35,6 +35,7 @@ func TestSpotProviders(t *testing.T) {
 	o.meetAPI = api.URL + "/"
 	o.config.Providers = []string{"meet", "livekit"}
 	admin := o.signInAs(boss, "").Token
+	o.allowMeet(admin, boss)
 	a, err := o.connect(admin, "Boss", "PC")
 	ok(t, err)
 	b, err := o.connect(o.signInAs(alex, "").Token, "Alex", "PC")
@@ -95,6 +96,7 @@ func TestMeetWalkIn(t *testing.T) {
 	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"gluwa.com", "alex@gmail.com"}, []string{"boss@gluwa.com"})
 	o.config.Providers = []string{"meet"}
 	admin := o.signInAs(boss, "").Token
+	o.allowMeet(admin, boss)
 	added := make(chan string, 3)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer x" {
@@ -155,36 +157,70 @@ func TestMeetWalkIn(t *testing.T) {
 	}
 }
 
-func TestRenewWithoutMeetPermission(t *testing.T) {
+// allowMeet is what the app does when somebody chooses Google Meet at a spot.
+func (o *testOffice) allowMeet(token string, is map[string]any) {
+	o.t.Helper()
+	login := o.login(o.site.URL, is)
+	login.Token = token
+	if a := o.post("/api/meet", login); a.Status != http.StatusOK {
+		o.t.Fatal(a.Status, a.Text)
+	}
+}
+
+func TestMeetKeepsNobodyOut(t *testing.T) {
 	o := openOffice(t, fakeGoogleWithScope(t, "openid email profile"), memoryStore{}, []string{"gluwa.com"}, nil)
 	o.config.Providers = []string{"meet", "livekit"}
-	token := o.signInAs(boss, "").Token
-	original, err := o.tokens.check(token)
-	ok(t, err)
-	for range 2 {
-		result := o.post("/api/renew", map[string]any{"token": token, "protocol": protocol})
-		if result.Status != http.StatusOK {
-			t.Fatalf("renewal returned %d", result.Status)
-		}
-		token = result.Token
-		who, err := o.tokens.check(token)
-		ok(t, err)
-		if who.MeetSession != "" || who.Subject != original.Subject || !who.Expiry.Time().Equal(original.Expiry.Time()) {
-			t.Fatal("renewal changed Meet access, identity or expiry")
-		}
+	in := o.signInAs(boss, "")
+	if in.Status != http.StatusOK {
+		t.Fatal(in.Text)
 	}
-	c, err := o.connect(token, "Boss", "PC")
+	if a := o.post("/api/renew", map[string]any{"token": in.Token, "protocol": protocol}); a.Status != http.StatusOK {
+		t.Fatal(a.Text)
+	}
+	c, err := o.connect(in.Token, "Boss", "PC")
 	ok(t, err)
 	const place = "hall/spot-1"
 	c.say(map[string]string{"type": "spot", "place": place})
-	offer := c.next("call", nil)
-	if offer["provider"] != "meet" || offer["starting"] == true || offer["meet"] != nil {
-		t.Fatal("started Meet without permission")
+	call := c.next("call", nil)["token"].(string) // Meet is first, but nobody here has it
+	if !o.inCall(call) {
+		t.Fatal("no call")
 	}
-	c.say(map[string]string{"type": "provider", "place": place, "provider": "livekit"})
-	c.next("call", nil)
-	c.say(map[string]string{"type": "join-livekit", "place": place})
-	if !o.inCall(c.next("call", nil)["token"].(string)) {
-		t.Fatal("LiveKit unavailable")
+	c.say(map[string]string{"type": "provider", "place": place, "provider": "meet"})
+	c.next("error", nil)
+	login := o.login(o.site.URL, boss)
+	login.Token = in.Token
+	if a := o.post("/api/meet", login); a.Status != http.StatusForbidden {
+		t.Fatal("Google did not allow it", a.Status)
 	}
+	if !o.inCall(call) {
+		t.Fatal("a no from Google ended the call")
+	}
+}
+
+func TestMeetIsOfTheSamePerson(t *testing.T) {
+	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"gluwa.com"}, nil)
+	o.config.Providers = []string{"livekit", "meet"}
+	login := o.login(o.site.URL, alex)
+	login.Token = o.signInAs(boss, "").Token
+	if a := o.post("/api/meet", login); a.Status != http.StatusForbidden {
+		t.Fatal("took the permission of somebody else", a.Status)
+	}
+	login = o.login(o.site.URL, alex)
+	if a := o.post("/api/meet", login); a.Status != http.StatusUnauthorized {
+		t.Fatal("took a permission from outside", a.Status)
+	}
+}
+
+func TestCallWhenGoogleFails(t *testing.T) {
+	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"gluwa.com"}, nil)
+	api := httptest.NewServer(http.NotFoundHandler())
+	defer api.Close()
+	o.meetAPI = api.URL + "/"
+	o.config.Providers = []string{"meet", "livekit"}
+	token := o.signInAs(boss, "").Token
+	o.allowMeet(token, boss)
+	c, err := o.connect(token, "Boss", "PC")
+	ok(t, err)
+	c.say(map[string]string{"type": "spot", "place": "hall/spot-1"})
+	c.next("call", func(m map[string]any) bool { return m["provider"] == "livekit" })
 }

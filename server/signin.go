@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
-	"golang.org/x/oauth2"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -62,13 +60,8 @@ func (s *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
 	from := addressOf(r, s.proxies)
 	var account Account
 	err = nil
-	var source oauth2.TokenSource
 	if login.Invitation == "" {
-		if g, ok := s.auth.(*googleAuth); ok && slices.Contains(s.config.Providers, "meet") {
-			account, err = g.identify(r.Context(), login, &source)
-		} else {
-			account, err = s.auth.Identify(r.Context(), login)
-		}
+		account, err = s.auth.Identify(r.Context(), login)
 	}
 	var who claims
 	var name string
@@ -87,15 +80,6 @@ func (s *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("a sign-in failed", "from", from, "app", cleanName(login.Version), "error", err)
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return
-	}
-	if source != nil {
-		s.mu.Lock()
-		if s.meetSessions == nil {
-			s.meetSessions = map[string]meetSession{}
-		}
-		who.MeetSession = rand.Text()
-		s.meetSessions[who.MeetSession] = meetSession{source, time.Now().Add(tokenLife)}
-		s.mu.Unlock()
 	}
 	s.letIn(w, who, name)
 }
@@ -127,11 +111,6 @@ func (s *Server) serveRenew(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	who, guest, err := s.admit(renew.Token)
-	// Only a previously granted Meet session needs restoring after a restart.
-	// A missing grant is normal when someone signs in without the optional scope.
-	if err == nil && who.MeetSession != "" && slices.Contains(s.config.Providers, "meet") && s.meetSessions[who.MeetSession].source == nil {
-		err = errors.New("sign in with Google again to enable automatic Meet links")
-	}
 	s.mu.Unlock()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnauthorized)

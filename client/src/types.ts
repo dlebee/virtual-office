@@ -57,6 +57,8 @@ export type State = {
   extra: ExtraSpot[]
   /** The hidden call we are in. Nobody else is told. */
   ghost: { id: string; members: string[] } | null
+  /** Whether we have allowed Google Meet. */
+  canMeet?: boolean
 }
 export type CallInfo = { place?: string; provider?: 'meet' | 'livekit'; starting?: boolean; meet?: string; room: string; token: string }
 

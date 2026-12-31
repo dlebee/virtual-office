@@ -53,16 +53,15 @@ type Server struct {
 
 // link is one browser's connection.
 type link struct {
-	channels    map[string]bool // the chats they have
-	chatting    *rate.Limiter
-	reacting    *rate.Limiter
-	person      *Person
-	out         chan []byte
-	room        string // admitted to LiveKit
-	meetSession string
-	email       string      // verified by Google
-	offer       callMessage // current choice before joining
-	close       func(websocket.StatusCode, string)
+	channels map[string]bool // the chats they have
+	chatting *rate.Limiter
+	reacting *rate.Limiter
+	person   *Person
+	out      chan []byte
+	room     string      // admitted to LiveKit
+	email    string      // verified by Google
+	offer    callMessage // current choice before joining
+	close    func(websocket.StatusCode, string)
 }
 
 type request struct {
@@ -107,7 +106,8 @@ type stateMessage struct {
 	Desks  map[string]Owner `json:"desks"`
 	Shared []string         `json:"shared"`
 	Extra  []Spot           `json:"extra"`
-	Ghost  *Ghost           `json:"ghost"` // only theirs
+	Ghost  *Ghost           `json:"ghost"`             // only theirs
+	Meet   bool             `json:"canMeet,omitempty"` // whether they allowed Google Meet
 }
 
 type callMessage struct {
@@ -272,7 +272,6 @@ func (s *Server) join(l *link, hello request) error {
 	if old := s.links[id]; old != nil {
 		old.close(closedElsewhere, "opened in another window")
 	}
-	l.meetSession = who.MeetSession
 	l.email = who.Email
 	l.person = s.building.come(person)
 	l.person.Avatar, l.person.Color = hello.Avatar, hello.Color
@@ -313,6 +312,8 @@ func (s *Server) handle(l *link, req request) {
 	case "provider":
 		if req.Place == "" || req.Place != s.roomOf(l.person) || !slices.Contains(s.config.Providers, req.Provider) || s.building.guests[l.person.User] != nil {
 			err = errors.New("cannot change the call here")
+		} else if req.Provider == "meet" && !s.anyoneCanMeet(req.Place) {
+			err = errors.New("nobody at this spot has allowed Google Meet yet")
 		} else if s.meetings[req.Place].provider != req.Provider {
 			s.meetings[req.Place] = &meeting{provider: req.Provider}
 		}
@@ -525,7 +526,7 @@ func (s *Server) update() {
 			}
 			m, ok := s.meetings[id]
 			if !ok {
-				m = &meeting{provider: s.config.Providers[0]}
+				m = &meeting{provider: s.firstProvider(id)}
 			}
 			active[id] = m
 		}
@@ -538,14 +539,13 @@ func (s *Server) update() {
 		if m == nil || m.provider != "meet" || m.starting || m.code != "" {
 			continue
 		}
-		session := s.meetSessions[l.meetSession]
-		if session.source != nil && time.Now().Before(session.until) && !m.failed[l.meetSession] {
+		if s.canMeet(l) && !m.failed[l.email] {
 			m.starting = true
-			go s.createMeet(l, place, m, session.source)
+			go s.createMeet(l, place, m, s.meetSessions[l.email].source)
 		}
 	}
 	for _, l := range s.links {
-		s.send(l, stateMessage{"state", people, s.building.desks, shared, extra, s.building.ghosts.of[l.person.ID]})
+		s.send(l, stateMessage{"state", people, s.building.desks, shared, extra, s.building.ghosts.of[l.person.ID], s.canMeet(l)})
 		s.updateChats(l)
 		place := s.roomOf(l.person)
 		offer := callMessage{Place: place}
@@ -559,9 +559,10 @@ func (s *Server) update() {
 		if offer == l.offer {
 			continue
 		}
+		arrived := l.offer.Place != place
 		l.offer = offer
 		l.room = ""
-		if offer.Provider == "livekit" && len(s.config.Providers) == 1 {
+		if offer.Provider == "livekit" && arrived {
 			s.admitCall(l)
 		} else {
 			offer.Type = "call"
@@ -570,7 +571,7 @@ func (s *Server) update() {
 	}
 }
 
-// In mixed offices a provider switch must never turn on someone else's devices.
+// Who arrives at a spot is in its call. But when others switch the call, nobody's devices go on before they say so.
 func (s *Server) admitCall(l *link) {
 	room := l.offer.Place
 	token, err := s.token(l.person.ID, room)

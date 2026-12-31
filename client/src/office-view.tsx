@@ -11,7 +11,7 @@ import { Extensions } from './extensions/panel'
 import { Face, LookPicker } from './face'
 import { GuestList } from './guests'
 import { Card, MeetingGrid } from './meeting'
-import { offer, joinLiveKit, switchProvider, openMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, me, microphone, notice, myself, openShared, removeSpot, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
+import { offer, joinLiveKit, switchProvider, openMeet, useMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, me, microphone, notice, myself, openShared, removeSpot, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
 import { areaName, fromOffset, layOut, type Plan, sizeName, spotName, standing } from './plan'
 import { JUMP, keys, watchReactions } from './reactions'
 import { Scene, type Sign } from './scene'
@@ -340,20 +340,25 @@ export function OfficeView({ session }: { session: Session }) {
             </strong>}
             {waiting ? <>{ghostNow ? '👻 Ghost meeting' : spotAt(meeting)}. {meetCode
               ? `${meetCode} · Leave the call in Meet.`
-              : usingMeet ? current.starting ? 'Starting Google Meet…' : session.you.guest ? 'Waiting for someone with Meet access to arrive.' : session.you.email ? 'Meet access needed. Sign in again and allow Google Meet.' : 'Automatic Meet calls require an office with Google sign-in.'
+              : usingMeet ? current.starting ? 'Starting Google Meet…' : session.you.email && !now?.canMeet ? 'Allow Google Meet to start a call here.' : 'Waiting for someone who has allowed Google Meet.'
               : 'Leave any open Meet call before joining LiveKit.'}</>
               : ghostNow ? `👻 Ghost meeting. Only the people in it know. ${tracks.every((t) => t.isEncrypted) ? '🔒' : '⚠️ Something here is not encrypted.'}` : mine.spot ? `${spotAt(mine.spot)}. ${tracks.every((t) => t.isEncrypted) ? '🔒 Only people at this spot see and hear you.' : '⚠️ Something here is not encrypted.'}`
               : `${areaName(config, mine.area)}. Your camera and microphone are off until you join a meeting spot.`}
           </p>}
           {mine && <nav>
-            {current && (config.callProviders?.length ?? 0) > 1 && !session.you.guest &&
+            {current && (config.callProviders?.length ?? 0) > 1 && (session.you.email || usingMeet) &&
               <select aria-label="Call provider for everyone here" title="Switch the call for everyone at this spot" value={usingMeet ? 'meet' : 'livekit'}
-                onChange={(e) => switchProvider(meeting, e.currentTarget.value === 'meet' ? 'meet' : 'livekit')}>
+                onChange={(e) => {
+                  const meet = e.currentTarget.value === 'meet'
+                  e.currentTarget.value = usingMeet ? 'meet' : 'livekit' // until it is
+                  if (meet) void useMeet(meeting)
+                  else switchProvider(meeting, 'livekit')
+                }}>
                 <option value="meet">Google Meet</option>
                 <option value="livekit">LiveKit</option>
               </select>}
             {meetCode ? <button class="gold" onClick={() => void openMeet(meetCode)}>Join Google Meet ↗</button>
-              : usingMeet ? null
+              : usingMeet ? session.you.email && !now?.canMeet && <button class="gold" onClick={() => void useMeet(meeting)}>Allow Google Meet</button>
               : waiting ? <button class="gold" onClick={() => joinLiveKit(meeting)}>Join LiveKit</button>
               : meeting ? <>
               <span class="pair">

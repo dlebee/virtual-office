@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { finish, folder, goTo, launch, live, open as bare, startOffice, steady, stopOffice, until } from './setup.mjs'
+import { finish, folder, goTo, launch, live, open as bare, silent, startOffice, steady, stopOffice, until } from './setup.mjs'
 
 const PORT = 8170
 const OFFICE = `http://127.0.0.1:${PORT}`
@@ -21,7 +21,7 @@ function build() {
   copyFileSync('test/signin/fake.go', join(app, 'google/fake.go'))
   copyFileSync('test/signin/main.go', join(app, 'signin/main.go'))
   execFileSync('go', ['build', '-o', 'sign-in', './signin'], { cwd: app, stdio: 'inherit' })
-  const config = readFileSync('../server/office.yaml', 'utf8').replace(/^(admins|google):.*\n(^[ \t]+.*\n)*/gm, '')
+  const config = readFileSync('../server/office.yaml', 'utf8').replace('call_providers: [livekit]', 'call_providers: [livekit, meet]').replace(/^(admins|google):.*\n(^[ \t]+.*\n)*/gm, '')
   writeFileSync(join(folder, 'google.yaml'), `${config}\nadmins: [boss@gluwa.com]\ngoogle:\n  allow: [gluwa.com, "*.gluwa.com"]\n`)
 }
 
@@ -33,12 +33,17 @@ const ACCOUNTS = {
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64url')
 const codes = new Map()
+const asked = [] // what the app wanted to be allowed, each time
+let allowsMeet = false
 const fake = createServer(async (req, res) => {
   const url = new URL(req.url, FAKE)
   const json = (x, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(x)) }
   if (url.pathname === '/.well-known/openid-configuration') return json({ issuer: FAKE, authorization_endpoint: `${FAKE}/auth`, token_endpoint: `${FAKE}/token`, jwks_uri: `${FAKE}/keys`, id_token_signing_alg_values_supported: ['RS256'] })
   if (url.pathname === '/keys') return json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: '1', alg: 'RS256', use: 'sig' }] })
+  if (url.pathname === '/meet/spaces') return json({ name: 'spaces/one', meetingCode: 'abc-defg-hij' })
+  if (url.pathname.startsWith('/meet/')) return json({})
   if (url.pathname === '/auth') {
+    asked.push(url.searchParams.get('scope'))
     res.writeHead(200, { 'content-type': 'text/html' })
     return res.end('<h1>Fake Google</h1>' + Object.keys(ACCOUNTS).map((who) => {
       const code = randomBytes(9).toString('hex')
@@ -55,7 +60,7 @@ const fake = createServer(async (req, res) => {
     if (!who || form.get('client_secret') !== 'hush' || q.get('client_id') !== 'client' || createHash('sha256').update(form.get('code_verifier')).digest('base64url') !== q.get('code_challenge')) return json({ error: 'invalid_grant' }, 400)
     const now = Math.floor(Date.now() / 1000)
     const text = `${b64({ alg: 'RS256', kid: '1' })}.${b64({ iss: FAKE, aud: 'client', azp: 'client', nonce: q.get('nonce'), iat: now, exp: now + 3600, email_verified: true, ...ACCOUNTS[who] })}`
-    return json({ access_token: 'x', token_type: 'Bearer', id_token: `${text}.${createSign('RSA-SHA256').update(text).sign(privateKey).toString('base64url')}` })
+    return json({ access_token: 'x', scope: allowsMeet ? q.get('scope') : 'openid email profile', token_type: 'Bearer', id_token: `${text}.${createSign('RSA-SHA256').update(text).sign(privateKey).toString('base64url')}` })
   }
   res.writeHead(404); res.end()
 })
@@ -65,8 +70,8 @@ const shot = (page, name) => page.screenshot({ path: `test/signin-${name}.png` }
 // The desktop app, with its real Go part for Google.
 async function open(browser, url, link = '') {
   const page = await bare(browser, 'about:blank')
-  await page.exposeFunction('goSignIn', async ({ nonce, client }) => {
-    const child = spawn(join(app, 'sign-in'), [nonce, client], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, OFFICE_FAKE_GOOGLE: FAKE } })
+  await page.exposeFunction('goSignIn', async ({ nonce, client, meet }) => {
+    const child = spawn(join(app, 'sign-in'), [nonce, client, ...(meet ? ['meet'] : [])], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, OFFICE_FAKE_GOOGLE: FAKE } })
     for await (const line of createInterface({ input: child.stdout })) {
       const [what, ...rest] = line.split(' ')
       if (what === 'OPEN') { const tab = await page.context().newPage(); await tab.goto(rest.join(' ')) }
@@ -183,6 +188,27 @@ await finish(async () => {
   await guest.getByRole('button', { name: /^Chat, 1 new/ }).click(); await guest.locator('.message', { hasText: 'Welcome Sam' }).waitFor()
   await goTo(boss, 'hall/spot-1'); await goTo(guest, 'hall/spot-1')
   await live(boss, 'Sam Miller (guest)'); await live(guest, 'Boss'); await shot(boss, '14-call')
+
+  // Google Meet is an extra: signing in never asked for it, and a no leaves the call as it is
+  assert.ok(asked.length > 3 && asked.every((scope) => scope === 'openid email profile'), asked.join('\n'))
+  const meet = async () => {
+    const [tab] = await Promise.all([boss.context().waitForEvent('page'), boss.getByLabel('Call provider for everyone here').selectOption('meet')])
+    await tab.getByRole('link', { name: 'Boss' }).click(); await tab.getByText('You can go back to the app.').waitFor(); await tab.close()
+    assert.match(asked.at(-1), /meetings\.space\.created/)
+  }
+  assert.equal(await guest.getByLabel('Call provider for everyone here').count(), 0)
+  boss.leaving = true
+  await meet(); await boss.getByText('No Google Meet: Google Meet was not allowed').waitFor()
+  boss.leaving = false
+  await live(boss, 'Sam Miller (guest)'); await live(guest, 'Boss')
+  allowsMeet = true
+  await meet()
+  for (const page of [boss, guest]) { await page.getByText('Join Google Meet').waitFor(); await silent(page, 'whoever is in Meet') }
+  await shot(boss, '17-meet')
+  await boss.getByLabel('Call provider for everyone here').selectOption('livekit')
+  await guest.getByText('Join LiveKit').waitFor(); await silent(guest, 'Sam')
+  for (const page of [boss, guest]) await page.getByText('Join LiveKit').click()
+  await live(boss, 'Sam Miller (guest)'); await live(guest, 'Boss')
 
   // Cloudflare drops the connection for a moment
   guest.leaving = true

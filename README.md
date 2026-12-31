@@ -76,18 +76,22 @@ Set `call_providers` in `server/office.yaml` and restart the server. Update the 
 
 - `[livekit]` is the default and keeps automatic calls at meeting spots.
 - `[meet]` runs without a LiveKit server or media ports. For local setup, run `cd client && npm install` to skip the LiveKit installation in `make setup`.
-- `[meet, livekit]` starts each occupied spot on Meet. Reverse the order to start on LiveKit.
-  Members can switch the whole spot, including a ghost meeting. Each person clicks to join either call.
+- `[livekit, meet]` has both next to each other: a spot starts on LiveKit, and anybody there with a Google account can
+  move it to Meet, also a ghost meeting.
+- `[meet, livekit]` starts on Meet if somebody at the spot has allowed it, and on LiveKit if not.
+
+Who arrives at a spot is in its LiveKit call. When others switch a spot, each person clicks to join.
 
 **Google Meet.** Use `OFFICE_AUTH=google` with the desktop client. Enable the Google Meet REST API in the OAuth
 client's Cloud project and allow `https://www.googleapis.com/auth/meetings.space.created` on the consent screen.
-Meet access is optional at Google sign-in. Without it you can still return to the office and join calls others create. The first authorized person to enter a spot automatically creates one
-meeting for everyone there. A guest arriving first waits for an authorized person. Click **Join Google Meet**
+Signing in to the office never asks for this, so nobody is kept out by it. The app asks when somebody first chooses
+Google Meet at a spot. If they say no, or Google does, the calls of the office still work. The first person there who has
+allowed it creates one meeting for everyone. A guest arriving first waits for an authorized person. Click **Join Google Meet**
 to open the call in the system browser. Leave the call separately in Meet. Emptying the spot or switching
 providers clears the office link but does not end the Google call or revoke membership.
 
-**Automatic invitations.** The server holds the Google credentials in memory for the office session
-(up to 30 days). If you granted Meet access, sign in again after a server restart. The server uses the organizer's grant
+**Automatic invitations.** The server holds the permission in memory (up to 30 days). After it restarts, the app asks
+again when somebody chooses Google Meet. The server uses the organizer's grant
 to [add members](https://developers.google.com/workspace/meet/api/guides/meeting-space-members) by verified
 Google email as they enter. This shares their addresses with Google for the host's meeting, including people
 already at the spot. It sends no Calendar or email invitations. Tell your team before enabling this feature.

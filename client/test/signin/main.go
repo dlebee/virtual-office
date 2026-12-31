@@ -11,7 +11,7 @@ import (
 
 func main() {
 	google.Fake(os.Getenv("OFFICE_FAKE_GOOGLE"))
-	answer, err := google.SignIn(context.Background(), os.Args[2], os.Args[1], func(url string) error { fmt.Println("OPEN " + url); return nil })
+	answer, err := google.Authorize(context.Background(), os.Args[2], os.Args[1], len(os.Args) > 3, func(url string) error { fmt.Println("OPEN " + url); return nil })
 	if err != nil {
 		fmt.Println("ERROR " + err.Error())
 		return

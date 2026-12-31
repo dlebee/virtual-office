@@ -127,7 +127,6 @@ func routes(server *Server, mediaPort int) http.Handler {
 	mux.HandleFunc("GET /api/door", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, map[string]any{
 			"company": server.config.Company, "auth": server.auth.Describe(), "protocol": protocol, "version": version,
-			"meet": slices.Contains(server.config.Providers, "meet"),
 		})
 	})
 	mux.HandleFunc("GET /api/centerpiece/{n}", server.config.Centerpiece.serve)
@@ -135,6 +134,7 @@ func routes(server *Server, mediaPort int) http.Handler {
 	mux.HandleFunc("POST /api/renew", server.serveRenew)
 	mux.HandleFunc("POST /api/guests", server.serveGuests)
 	if google, ok := server.auth.(*googleAuth); ok {
+		mux.HandleFunc("POST /api/meet", server.serveMeet(google))
 		starts := newLimiter(30) // here every time counts, not only what fails
 		mux.HandleFunc("POST /api/google/challenge", func(w http.ResponseWriter, r *http.Request) {
 			challenge := ""

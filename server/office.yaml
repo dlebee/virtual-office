@@ -1,7 +1,7 @@
 # The whole office. Restart to apply changes. Everything else lives in memory.
 company: Our office
 
-# Where people talk. First is the default. Use [meet] for Google Workspace alone, or [meet, livekit] to allow switching.
+# Where people talk. The first is the default: [livekit] is here, [livekit, meet] offers Google Meet next to it, [meet] is only that.
 call_providers: [livekit]
 
 # The map follows from this file: how large it is, the courtyard, and where everything goes.
