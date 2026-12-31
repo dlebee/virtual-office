@@ -31,6 +31,10 @@ type fakeGoogle struct {
 }
 
 func newFakeGoogle(t *testing.T) *fakeGoogle {
+	return fakeGoogleWithScope(t, "openid email https://www.googleapis.com/auth/meetings.space.created")
+}
+
+func fakeGoogleWithScope(t *testing.T, scope string) *fakeGoogle {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	ok(t, err)
 	f := &fakeGoogle{key: key}
@@ -48,7 +52,7 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 			return
 		}
 		f.asked.Add(1)
-		respond(w, map[string]string{"access_token": "x", "scope": "openid email https://www.googleapis.com/auth/meetings.space.created", "token_type": "Bearer", "id_token": r.FormValue("code")})
+		respond(w, map[string]string{"access_token": "x", "scope": scope, "token_type": "Bearer", "id_token": r.FormValue("code")})
 	})
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(f.Close)

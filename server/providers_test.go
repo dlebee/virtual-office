@@ -154,3 +154,37 @@ func TestMeetWalkIn(t *testing.T) {
 		t.Fatal("guest added as a Google account")
 	}
 }
+
+func TestRenewWithoutMeetPermission(t *testing.T) {
+	o := openOffice(t, fakeGoogleWithScope(t, "openid email profile"), memoryStore{}, []string{"gluwa.com"}, nil)
+	o.config.Providers = []string{"meet", "livekit"}
+	token := o.signInAs(boss, "").Token
+	original, err := o.tokens.check(token)
+	ok(t, err)
+	for range 2 {
+		result := o.post("/api/renew", map[string]any{"token": token, "protocol": protocol})
+		if result.Status != http.StatusOK {
+			t.Fatalf("renewal returned %d", result.Status)
+		}
+		token = result.Token
+		who, err := o.tokens.check(token)
+		ok(t, err)
+		if who.MeetSession != "" || who.Subject != original.Subject || !who.Expiry.Time().Equal(original.Expiry.Time()) {
+			t.Fatal("renewal changed Meet access, identity or expiry")
+		}
+	}
+	c, err := o.connect(token, "Boss", "PC")
+	ok(t, err)
+	const place = "hall/spot-1"
+	c.say(map[string]string{"type": "spot", "place": place})
+	offer := c.next("call", nil)
+	if offer["provider"] != "meet" || offer["starting"] == true || offer["meet"] != nil {
+		t.Fatal("started Meet without permission")
+	}
+	c.say(map[string]string{"type": "provider", "place": place, "provider": "livekit"})
+	c.next("call", nil)
+	c.say(map[string]string{"type": "join-livekit", "place": place})
+	if !o.inCall(c.next("call", nil)["token"].(string)) {
+		t.Fatal("LiveKit unavailable")
+	}
+}
