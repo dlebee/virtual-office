@@ -79,13 +79,13 @@ Set `call_providers` in `server/office.yaml` and restart the server. Update the 
 
 **Google Meet.** Use `OFFICE_AUTH=google` with the desktop client. Enable the Google Meet REST API in the OAuth
 client's Cloud project and allow `https://www.googleapis.com/auth/meetings.space.created` on the consent screen.
-Grant Meet access at Google sign-in. The first authorized person to enter a spot automatically creates one
+Meet access is optional at Google sign-in. Without it you can still return to the office and join calls others create. The first authorized person to enter a spot automatically creates one
 meeting for everyone there. A guest arriving first waits for an authorized person. Click **Join Google Meet**
 to open the call in the system browser. Leave the call separately in Meet. Emptying the spot or switching
 providers clears the office link but does not end the Google call or revoke membership.
 
 **Automatic invitations.** The server holds the Google credentials in memory for the office session
-(up to 30 days). Sign in again after a server restart. The server uses the organizer's grant
+(up to 30 days). If you granted Meet access, sign in again after a server restart. The server uses the organizer's grant
 to [add members](https://developers.google.com/workspace/meet/api/guides/meeting-space-members) by verified
 Google email as they enter. This shares their addresses with Google for the host's meeting, including people
 already at the spot. It sends no Calendar or email invitations. Tell your team before enabling this feature.

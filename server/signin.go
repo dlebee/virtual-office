@@ -127,7 +127,9 @@ func (s *Server) serveRenew(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	who, guest, err := s.admit(renew.Token)
-	if err == nil && who.Email != "" && slices.Contains(s.config.Providers, "meet") && s.meetSessions[who.MeetSession].source == nil {
+	// Only a previously granted Meet session needs restoring after a restart.
+	// A missing grant is normal when someone signs in without the optional scope.
+	if err == nil && who.MeetSession != "" && slices.Contains(s.config.Providers, "meet") && s.meetSessions[who.MeetSession].source == nil {
 		err = errors.New("sign in with Google again to enable automatic Meet links")
 	}
 	s.mu.Unlock()
