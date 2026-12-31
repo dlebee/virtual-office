@@ -51,7 +51,7 @@ function ask(id, name) {
 
 // Every office is a page of its own that keeps running behind the others.
 const pages = new Map();
-const addressOf = (id) => `${location.protocol}//${location.host}:${id}/`;
+const { addressOf } = window.rail;
 function showPages(offices) {
   for (const { id, active } of offices) {
     let page = pages.get(id);

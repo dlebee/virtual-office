@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,14 +22,14 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 )
 
-// googleAuth lets in who is on the list and knows the office passphrase. Google says who somebody is. The passphrase
-// is for the encryption: like the password in the other mode, we only have a hash of a proof of it.
+// googleAuth lets in who is on the list. Google says who somebody is. The key for calls and chats comes from us, so
+// unlike with a password, whoever has this server could read them.
 //
 // The app signs people in with Google by itself, and brings us an ID token. All offices accept tokens for the same app,
 // so another office could try to use a token that it got here. That is what the nonce in the token is for: the app makes
 // it from our challenge, which works once, and the address that it is connected to. See nonceFor.
 type googleAuth struct {
-	*passwordAuth
+	key, salt string // the salt says which key it is
 	issuer    string
 	clients   []string // the apps
 	allow     []string
@@ -49,23 +52,21 @@ const (
 var googleIssuer = "https://accounts.google.com" // only a build with the tag fakegoogle can change it
 
 var (
-	errWrongPassphrase = wrong("that is not the office passphrase")
-	errGoogleAgain     = errors.New("that took too long; sign in with Google again")
-	errNotListed       = errors.New("you are not on the list of this office anymore")
+	errGoogleAgain = errors.New("that took too long; sign in with Google again")
+	errNotListed   = errors.New("you are not on the list of this office anymore")
 )
 
-func newGoogleAuth(issuer, addresses, check string, clients, allow []string) (*googleAuth, error) {
-	password, err := newPasswordAuth(check)
-	if err != nil {
-		return nil, err
-	}
+func newGoogleAuth(issuer, addresses, tokenKey string, clients, allow []string) (*googleAuth, error) {
 	if len(allow) == 0 {
 		return nil, errors.New("google.allow in the configuration is empty, so nobody could sign in")
 	}
 	if len(clients) == 0 {
 		clients = []string{ourApp}
 	}
-	g := &googleAuth{passwordAuth: password, issuer: issuer, clients: clients, allow: allow, challenges: map[string]time.Time{}}
+	mac := hmac.New(sha256.New, []byte(tokenKey))
+	mac.Write([]byte("calls and chats"))
+	key := hex.EncodeToString(mac.Sum(nil))
+	g := &googleAuth{key: key, salt: hashOf(key)[:32], issuer: issuer, clients: clients, allow: allow, challenges: map[string]time.Time{}}
 	for text := range strings.SplitSeq(addresses, ",") {
 		address, err := cleanAddress(text)
 		if err != nil {
@@ -93,6 +94,8 @@ func (g *googleAuth) Describe() map[string]string {
 
 // Grant is not the one of password mode, or tokens from there would work here.
 func (g *googleAuth) Grant() string { return "google:" + g.salt }
+
+func (g *googleAuth) Key() string { return g.key }
 
 func (g *googleAuth) Allowed(who Account) error {
 	if !onList(g.allow, who) {
@@ -232,11 +235,8 @@ func (g *googleAuth) Identify(ctx context.Context, login Login) (who Account, er
 	return who, nil
 }
 
-// Check is for the passphrase. When it is right, the challenge is used up, and the token with it.
+// Check uses up the challenge, and the ID token with it.
 func (g *googleAuth) Check(login Login) error {
-	if g.passwordAuth.Check(login) != nil {
-		return errWrongPassphrase
-	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if ends, ok := g.challenges[login.Challenge]; !ok || time.Now().After(ends) {
@@ -247,7 +247,7 @@ func (g *googleAuth) Check(login Login) error {
 }
 
 func googleFromEnv(config *Config) (*googleAuth, error) {
-	return newGoogleAuth(googleIssuer, os.Getenv("OFFICE_URL"), os.Getenv("OFFICE_PASSWORD_CHECK"), config.Google.Clients, config.Google.Allow)
+	return newGoogleAuth(googleIssuer, os.Getenv("OFFICE_URL"), os.Getenv("OFFICE_TOKEN_KEY"), config.Google.Clients, config.Google.Allow)
 }
 
 var (

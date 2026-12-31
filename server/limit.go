@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// wrong is an answer to a guess: a password, passphrase or code that is not right. These count against the limits.
+// wrong is an answer to a guess: a password or code that is not right. These count against the limits.
 type wrong string
 
 func (w wrong) Error() string { return string(w) }

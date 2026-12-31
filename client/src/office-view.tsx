@@ -339,7 +339,7 @@ export function OfficeView({ session }: { session: Session }) {
             {mine.desk && !away && <IconButton label="Give up my desk" icon={DoorOpen} onClick={giveUpDesk} />}
             {session.you.admin && <IconButton label="Guests" icon={UserPlus} onClick={open('guests')} />}
             <IconButton label="Copy invitation" icon={LinkIcon} onClick={() => navigator.clipboard.writeText(session.server).then(
-              () => { notice.value = session.login.proof ? 'Copied. They sign in with Google, and need the passphrase.' : session.you.guest ? 'Copied.' : 'Copied. Tell them the password separately.' },
+              () => { notice.value = session.you.email ? 'Copied. They sign in with Google.' : session.you.guest ? 'Copied.' : 'Copied. Tell them the password separately.' },
               () => { notice.value = `Could not copy. The address is ${session.server}` })} />
             <IconButton label="Leave the office" icon={LogOut} onClick={leave} />
           </nav>}

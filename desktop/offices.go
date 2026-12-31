@@ -297,6 +297,23 @@ func (s *offices) reload(id int) {
 	s.rail.send("reload", id)
 }
 
+// watch notes whether somebody is at the computer.
+func (s *offices) watch(now computer) {
+	s.mu.Lock()
+	same := now == s.computer
+	s.mu.Unlock()
+	if !same {
+		s.update(func() { s.computer = now })
+	}
+}
+
+// send tells the rail something.
+func (s *offices) send(what string, value any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rail.send(what, value)
+}
+
 // open is for a click on a notification.
 func (s *offices) open(id int, channel string) {
 	s.update(func() {

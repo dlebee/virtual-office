@@ -25,12 +25,12 @@ keep_desks_days: 14
 chat_history: 200
 keep_chats_days: 30
 
-# Only with OFFICE_AUTH=google: who gets in. Everybody needs the office passphrase as well.
+# Only with OFFICE_AUTH=google: who gets in.
 #   example.com          whoever has a Google account of that company, without its subdomains
 #   "*.example.com"      its subdomains, one level: eu.example.com, but not example.com; the quotes are needed
 #   "**.example.com"     its subdomains, however deep: a.eu.example.com, too
 #   someone@gmail.com    one person. Other addresses only work if Google manages them for a company.
-#   gmail.com            anybody with a Gmail address who knows the passphrase
+#   gmail.com            anybody with a Gmail address
 # Taking somebody off the list ends their access after a restart.
 # With an app of your own, clients has the ids of its Google clients.
 # google:

@@ -5,7 +5,7 @@ import { LookPicker } from './face'
 import { forgetLogin, savedLogin, wasInside } from './keys'
 import type { Who } from './link'
 import { enter, notice } from './office'
-import { address, askGoogle, company, connect, find, finishGoogle, type Found, type GoogleSignIn, hasPassphrase, invitation, join, NoAnswer, openTo, readInvitation, type Session, suggestedServer } from './server'
+import { address, askGoogle, company, connect, find, finishGoogle, type Found, invitation, join, NoAnswer, openTo, readInvitation, type Session, suggestedServer } from './server'
 
 const PROFILE = keyFor('office.profile')
 export const profile = (): Who => ({ name: '', team: '', computer: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)], color: '', ...JSON.parse(localStorage.getItem(PROFILE) ?? localStorage.getItem('office.profile') ?? '{}') })
@@ -20,7 +20,6 @@ export function Door() {
   const [accepted, setAccepted] = useState('') // a server without encryption, that they were told about
   const [password, setPassword] = useState('')
   const [there, setThere] = useState<Found>() // an office that needs more than a password
-  const [google, setGoogle] = useState<GoogleSignIn>() // Google said who we are
   const [waiting, setWaiting] = useState(false) // for the browser
   const visit = useRef(0) // the last time that we went to Google
   const [code, setCode] = useState('')
@@ -47,7 +46,6 @@ export function Door() {
     invitation.value = undefined
     notice.value = ''
     setThere(undefined)
-    setGoogle(undefined)
     setWaiting(false)
     visit.current++
     setCode('')
@@ -83,7 +81,7 @@ export function Door() {
         there = await find(server)
         const session = await connect(there)
         if (!remembering.current) return
-        if (!isAlone && session && wasInside() && (session.you.guest || (known.name && (!session.login.proof || known.computer)))) {
+        if (!isAlone && session && wasInside() && (session.you.guest || (known.name && (!session.you.email || known.computer)))) {
           const teams = session.config.teams ?? []
           return enter(session, { ...known, team: teams.some((t) => t.id === known.team) ? known.team : '' })
         }
@@ -144,18 +142,16 @@ export function Door() {
     )
   }
   if (!found && there) {
-    const finish = async (google: GoogleSignIn) => { came(await finishGoogle(there, google, password)); setPassword(''); restart() }
     const toGoogle = async () => {
       const mine = ++visit.current
       remembering.current = false
       notice.value = ''
-      setGoogle(undefined)
       setWaiting(true)
       try {
         const google = await askGoogle(there)
         if (mine !== visit.current) return
-        if (hasPassphrase(there)) return await finish(google)
-        setGoogle(google)
+        came(await finishGoogle(there, google))
+        return restart()
       } catch (error) {
         if (mine !== visit.current) return
         notice.value = error instanceof Error ? error.message : String(error)
@@ -163,18 +159,11 @@ export function Door() {
       setWaiting(false)
     }
     return (
-      <form class="door" onSubmit={(e) => { e.preventDefault(); if (google) void trying(() => finish(google)); else void toGoogle() }}>
+      <form class="door" onSubmit={(e) => { e.preventDefault(); void toGoogle() }}>
         <h1>{there.door.company}</h1>
-        {google ? <>
-          <label>Office passphrase<input name="passphrase" type="password" required value={password} onInput={(e) => setPassword(e.currentTarget.value)} autocomplete="current-password" />
-            <small>Chats and calls are encrypted with it. You type it once on each computer.</small></label>
-          <button class="gold" disabled={busy}>{busy ? 'Checking…' : 'Continue'}</button>
-          <button type="button" class="plain" onClick={() => void toGoogle()}>Sign in with Google again</button>
-        </> : <>
-          <p>{waiting ? 'Go on in your browser, then come back.' : 'This opens your browser.'}</p>
-          <button class="gold">{waiting ? 'Open the browser again' : 'Sign in with Google'}</button>
-          <small>Guests need no Google account: open the link of your invitation, or go back and paste it.</small>
-        </>}
+        <p>{waiting ? 'Go on in your browser, then come back.' : 'This opens your browser.'}</p>
+        <button class="gold">{waiting ? 'Open the browser again' : 'Sign in with Google'}</button>
+        <small>Guests need no Google account: open the link of your invitation, or go back and paste it.</small>
         <button type="button" class="plain" onClick={restart}>Another office</button>
         <p class="problem" role="status">{notice}</p>
       </form>
@@ -207,7 +196,7 @@ export function Door() {
   return (
     <form class="door" onSubmit={(e) => {
       e.preventDefault()
-      const who = { name: name.trim(), team: inTeam, computer: found.login.proof ? computer.trim() : known.computer, ...look }
+      const who = { name: name.trim(), team: inTeam, computer: found.you.email ? computer.trim() : known.computer, ...look }
       saveProfile(who)
       enter(found, who)
     }}>
@@ -216,7 +205,7 @@ export function Door() {
       {found.you.email && <p>You are {found.you.email}.</p>}
       {found.you.guest ? <p>You are here as <b>{found.you.name} (guest)</b>.</p>
         : <label>Your name<input name="name" required maxLength={40} value={name} onInput={(e) => setName(e.currentTarget.value)} autocomplete="name" /></label>}
-      {found.login.proof && <label>This computer<input name="computer" required maxLength={24} value={computer} onInput={(e) => setComputer(e.currentTarget.value)} />
+      {found.you.email && <label>This computer<input name="computer" required maxLength={24} value={computer} onInput={(e) => setComputer(e.currentTarget.value)} />
         <small>Others see it when you are here with several.</small></label>}
       <label>Your team
         <select name="team" aria-label="Your team" value={inTeam} onChange={(e) => setTeam(e.currentTarget.value)}>

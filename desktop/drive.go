@@ -1,4 +1,4 @@
-//go:build drive
+//go:build drive && !linux
 
 package main
 
@@ -138,6 +138,7 @@ func drive(s *offices, n *notifier, window *application.WebviewWindow) {
 	http.HandleFunc("/close", func(http.ResponseWriter, *http.Request) { window.Close() })
 	http.HandleFunc("/quit", func(http.ResponseWriter, *http.Request) { application.Get().Quit() })
 	http.HandleFunc("/show", func(http.ResponseWriter, *http.Request) { window.Show() })
+	http.HandleFunc("/front", func(_ http.ResponseWriter, r *http.Request) { front(window, r.URL.Query().Get("on") == "yes") })
 	http.HandleFunc("/focus", func(_ http.ResponseWriter, r *http.Request) {
 		s.update(func() { s.focused = r.URL.Query().Get("on") == "yes" })
 	})

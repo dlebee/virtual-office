@@ -20,8 +20,7 @@ import (
 // Guest is somebody whom an admin invited by name, for some time. They get a link with a secret, and a code.
 //
 // The admin's app makes both, and the guest's app makes two proofs of them: one of the secret, and one of the secret
-// and the code. We only have hashes of the proofs, and the key of the office encrypted with something else made from
-// the secret and the code. So we can check an invitation, but not use it, and not read the key.
+// and the code. We only have hashes of the proofs, so we can check an invitation, but not use it.
 type Guest struct {
 	ID    string    `json:"id"`
 	Name  string    `json:"name"`           // what the admin calls them
@@ -33,8 +32,7 @@ type Guest struct {
 	Used  bool      `json:"used"`           // by one computer, whose token works from then on
 	Wrong int       `json:"wrong"`          // codes
 	Link  string    `json:"link"`
-	Proof string    `json:"proof,omitempty"` // gone once used, like the key
-	Key   string    `json:"key,omitempty"`
+	Proof string    `json:"proof,omitempty"` // gone once used
 }
 
 const (
@@ -52,7 +50,6 @@ var (
 
 	validInvitation = regexp.MustCompile(`^guest-[0-9a-f]{32}$`)
 	validProof      = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	validWrapped    = regexp.MustCompile(`^[A-Za-z0-9+/=]{40,400}$`)
 )
 
 func (g *Guest) over(now time.Time) bool {
@@ -90,7 +87,7 @@ func (b *Building) addGuest(g Guest, days int) error {
 	if g.Name == "" {
 		return errors.New("give the guest a name")
 	}
-	if !validInvitation.MatchString(g.ID) || !validProof.MatchString(g.Link) || !validProof.MatchString(g.Proof) || !validWrapped.MatchString(g.Key) || b.guests[g.ID] != nil {
+	if !validInvitation.MatchString(g.ID) || !validProof.MatchString(g.Link) || !validProof.MatchString(g.Proof) || b.guests[g.ID] != nil {
 		return errors.New("cannot read the invitation")
 	}
 	if len(b.guests) >= mostGuests {
@@ -130,37 +127,36 @@ func (b *Building) extendGuest(id string, days int) error {
 }
 
 // redeem uses an invitation. Whoever does not have its secret learns nothing about it, and cannot lock it.
-func (b *Building) redeem(id, link, proof, name string) (guest *Guest, key string, err error) {
+func (b *Building) redeem(id, link, proof, name string) (guest *Guest, err error) {
 	g := b.guests[id]
 	if g == nil || !matches(g.Link, link) || g.over(time.Now()) {
-		return nil, "", errNoInvitation
+		return nil, errNoInvitation
 	}
 	if g.Used {
-		return nil, "", errUsed
+		return nil, errUsed
 	}
 	if g.Wrong >= wrongCodes {
-		return nil, "", errLocked
+		return nil, errLocked
 	}
 	if !matches(g.Proof, proof) {
 		g.Wrong++
 		b.save()
 		switch left := wrongCodes - g.Wrong; left {
 		case 0:
-			return nil, "", wrong(errLocked.Error())
+			return nil, wrong(errLocked.Error())
 		case 1:
-			return nil, "", wrong("that is not the code; one more try")
+			return nil, wrong("that is not the code; one more try")
 		default:
-			return nil, "", wrong(fmt.Sprintf("that is not the code; %d more tries", left))
+			return nil, wrong(fmt.Sprintf("that is not the code; %d more tries", left))
 		}
 	}
 	if len(strings.Fields(name)) < 2 {
-		return nil, "", errFullName // the invitation still works
+		return nil, errFullName // the invitation still works
 	}
-	key = g.Key
 	g.Full = name
-	g.Used, g.Proof, g.Key = true, "", ""
+	g.Used, g.Proof = true, ""
 	b.save()
-	return g, key, nil
+	return g, nil
 }
 
 // guestLine is what admins see of a guest. Times are in milliseconds, 0 for never.
@@ -238,7 +234,6 @@ func (s *Server) serveGuests(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 		Link  string `json:"link"`
 		Proof string `json:"proof"`
-		Key   string `json:"key"`
 	}
 	if !read(w, r, &req) {
 		return
@@ -257,7 +252,7 @@ func (s *Server) serveGuests(w http.ResponseWriter, r *http.Request) {
 	switch req.Do {
 	case "list":
 	case "add":
-		err = s.building.addGuest(Guest{ID: req.ID, Name: cleanName(req.Name), By: who.Email, Link: req.Link, Proof: req.Proof, Key: req.Key}, req.Days)
+		err = s.building.addGuest(Guest{ID: req.ID, Name: cleanName(req.Name), By: who.Email, Link: req.Link, Proof: req.Proof}, req.Days)
 	case "extend":
 		err = s.building.extendGuest(req.ID, req.Days)
 	case "remove":

@@ -33,8 +33,8 @@ export function GuestList({ session, close }: { session: Session; close: () => v
 
   const invite = async () => {
     setBusy(true)
-    const { id, secret, code, link, proof, key } = await newInvitation(session.login)
-    if (await ask({ do: 'add', id, name: name.trim(), days, link, proof, key })) {
+    const { id, secret, code, link, proof } = await newInvitation()
+    if (await ask({ do: 'add', id, name: name.trim(), days, link, proof })) {
       setMade({ name: name.trim(), link: invitationLink(session, id, secret), code })
       setCopied('')
       setName('')
@@ -81,7 +81,7 @@ export function GuestList({ session, close }: { session: Session; close: () => v
         </form>
       )}
       {problem && <p class="problem" role="alert">{problem}</p>}
-      <small>An invitation works once, on one computer. Removing a guest ends their visit at once, but their computer had the key of the office. If you do not trust somebody any more, change the passphrase as well.</small>
+      <small>An invitation works once, on one computer. Removing a guest ends their visit at once.</small>
       <button type="button" onClick={close}>Close</button>
     </Popup>
   )

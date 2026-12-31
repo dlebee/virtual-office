@@ -17,7 +17,7 @@ import (
 // Login is what somebody sends to sign in. Which parts depends on the way.
 type Login struct {
 	Token string `json:"token"` // an old one, if they have it
-	Proof string `json:"proof"` // of the password or passphrase; of the secret and the code for an invitation
+	Proof string `json:"proof"` // of the password; of the secret and the code for an invitation
 	// Google
 	IDToken   string `json:"idToken"`
 	Challenge string `json:"challenge"` // of ours
@@ -52,10 +52,10 @@ func (s *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
 		account, err = s.auth.Identify(r.Context(), login)
 	}
 	var who claims
-	var name, key string
+	var name string
 	if err == nil {
 		wait := s.guesses.try(from, known, func() bool {
-			who, name, key, err = s.signIn(login, account, old)
+			who, name, err = s.signIn(login, account, old)
 			var guess wrong
 			return errors.As(err, &guess)
 		})
@@ -69,24 +69,24 @@ func (s *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return
 	}
-	s.letIn(w, who, name, key)
+	s.letIn(w, who, name)
 }
 
-func (s *Server) signIn(login Login, account Account, old claims) (who claims, name, key string, err error) {
+func (s *Server) signIn(login Login, account Account, old claims) (who claims, name string, err error) {
 	if login.Invitation != "" {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		guest, key, err := s.building.redeem(login.Invitation, login.Link, login.Proof, cleanName(login.Name))
+		guest, err := s.building.redeem(login.Invitation, login.Link, login.Proof, cleanName(login.Name))
 		if err != nil {
-			return who, "", "", err
+			return who, "", err
 		}
 		who.Subject, who.Guest = guest.ID, true
-		return who, guest.Full, key, nil
+		return who, guest.Full, nil
 	}
 	if err := s.auth.Check(login); err != nil {
-		return who, "", "", err
+		return who, "", err
 	}
-	return s.tokens.signedIn(old, account), account.Name, "", nil
+	return s.tokens.signedIn(old, account), account.Name, nil
 }
 
 func (s *Server) serveRenew(w http.ResponseWriter, r *http.Request) {
@@ -107,17 +107,17 @@ func (s *Server) serveRenew(w http.ResponseWriter, r *http.Request) {
 	if guest != nil {
 		name = guest.Full
 	}
-	s.letIn(w, who, name, "")
+	s.letIn(w, who, name)
 }
 
-func (s *Server) letIn(w http.ResponseWriter, who claims, name, key string) {
+func (s *Server) letIn(w http.ResponseWriter, who claims, name string) {
 	token, err := s.tokens.issue(who)
 	if err != nil {
 		slog.Error("no token", "error", err)
 		http.Error(w, "could not sign you in", http.StatusInternalServerError)
 		return
 	}
-	respond(w, map[string]any{"token": token, "config": s.config, "key": key,
+	respond(w, map[string]any{"token": token, "config": s.config, "key": s.auth.Key(),
 		"you": you{Name: name, Email: who.Email, Admin: s.isAdmin(who), Guest: who.Guest}})
 }
 

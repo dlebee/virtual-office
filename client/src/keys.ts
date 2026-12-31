@@ -7,12 +7,10 @@ const INSIDE = keyFor('office.inside')
 /**
  * Two things come out of the password. The proof goes to the server once, which answers with an access token (JWT)
  * that says who we are. The secret never leaves this computer: calls and chats are encrypted with keys made from it,
- * so the server cannot read them.
+ * so the server cannot read them. Without a password, such as with Google, the server gives us the secret.
  */
 export type Login = {
   server: string; salt: string; token: string; secret: string
-  /** With Google the passphrase is asked for only once, so the next sign-in needs its proof from here. */
-  proof?: string
   guest?: boolean
 }
 
@@ -48,32 +46,22 @@ export async function newNonce(challenge: string, address: string) {
 
 /**
  * From the two halves of an invitation: proofs for the server that we have the link, and that we have the code as
- * well, and what the key of the office is encrypted with. The server gets none of the halves.
+ * well. The server gets none of the halves.
  */
 export async function fromInvitation(id: string, secret: string, code: string) {
   const link = hex(await derive(encoder.encode(secret), 'link'))
-  const made = await fromPassword(id, `${secret}.${code.toUpperCase().replace(/[^A-Z0-9]/g, '')}`)
-  const wrap = await crypto.subtle.importKey('raw', await derive(encoder.encode(made.secret), 'wrap'), 'AES-GCM', false, ['encrypt', 'decrypt'])
-  return { link, proof: made.proof, wrap }
+  const { proof } = await fromPassword(id, `${secret}.${code.toUpperCase().replace(/[^A-Z0-9]/g, '')}`)
+  return { link, proof }
 }
 
-/** Everything for an invitation is made here. `link`, `proof` and `key` go to the server, `secret` and `code` to the guest. */
-export async function newInvitation(login: Login) {
+/** Everything for an invitation is made here. `link` and `proof` go to the server, `secret` and `code` to the guest. */
+export async function newInvitation() {
   const id = `guest-${hex(random(16).buffer)}`
   const secret = base64(random(32)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
   let code = ''
   while (code.length < 8) code += [...random(16)].filter((n) => n < 248).map((n) => LETTERS[n % 31]).join('')
   code = `${code.slice(0, 4)}-${code.slice(4, 8)}`
-  const { link, proof, wrap } = await fromInvitation(id, secret, code)
-  const iv = random(12)
-  const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encoder.encode(id) }, wrap, encoder.encode(login.secret))
-  return { id, secret, code, link, proof, key: base64(new Uint8Array([...iv, ...new Uint8Array(sealed)])) }
-}
-
-export async function openKey(id: string, wrap: CryptoKey, key: string) {
-  const bytes = Uint8Array.from(atob(key), (c) => c.charCodeAt(0))
-  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData: encoder.encode(id) }, wrap, bytes.slice(12))
-    .catch(() => { throw new Error('The key in this invitation cannot be read. Ask for a new one.') }))
+  return { id, secret, code, ...await fromInvitation(id, secret, code) }
 }
 
 export function savedLogin(): Login | undefined {

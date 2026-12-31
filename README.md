@@ -55,7 +55,7 @@ to the disk. Another way to keep things, such as a database, is another `Store` 
 
 ## Signing in
 
-`OFFICE_AUTH` chooses the way: one password for everybody (`password`), or Google and a passphrase (`google`).
+`OFFICE_AUTH` chooses the way: one password for everybody (`password`), or Google (`google`).
 
 **Password.** The client makes two things from it:
 
@@ -64,9 +64,12 @@ to the disk. Another way to keep things, such as a database, is another `Store` 
 - A key, which never leaves the client. Calls and chats are encrypted with keys made from it, so the server passes
   them on but cannot read them. It does see who is where, and who writes to whom.
 
-**Google.** Google says who you are, and `google.allow` in `office.yaml` says who may come in. The office passphrase
-(`make password` sets it) works like the password above; each computer asks for it once. You can be here with several
-computers at the same time. After a month, Google is asked again.
+**Google.** Google says who you are, and `google.allow` in `office.yaml` says who may come in. There is no
+password. You can be here with several computers at the same time. After a month, Google is asked again.
+
+The server gives the key for calls and chats to whoever it lets in, guests too. Nobody in between can read them, but
+unlike with a password, whoever controls the server could. The key is made from `OFFICE_TOKEN_KEY` in `server/.env`: set that
+to the output of `openssl rand -hex 32`, and keep it secret.
 
 The app signs you in with Google in your browser, so an office needs no Google account or secret of its own. Set
 `OFFICE_AUTH=google`, `google.allow`, and `OFFICE_URL`: every address that people type for the office. The sign-in is made for
@@ -83,15 +86,16 @@ After 10 wrong tries from one address in 10 minutes, it has to wait.
 
 What this does not protect from:
 
-- Somebody who has the server's files can try to guess the password or passphrase. Take a strong one.
+- Somebody who has the server's files can try to guess the password. Take a strong one. With Google, they have the key.
 - Everybody who was inside had the key, guests too. Removing somebody keeps them out, but if they also got at what goes
-  through the server, they could read it. When you do not trust somebody any more, change the passphrase. That ends all sign-ins and guests.
+  through the server, they could read it. When you do not trust somebody any more, change the password, or with
+  Google `OFFICE_TOKEN_KEY`. That ends all sign-ins, chats and guests.
 - The server says who is who. A bad one could show somebody under another name, or let in somebody who has the key.
 - The page of an invitation comes from the server. A bad one could read the link there, and would then only have to
   guess the code. Pasting the link into the app avoids that page.
 - Over plain http, others on the network can take your sign-in while you make it. And an address like
   `http://192.168.1.20:8090` can be another office in another network, so Google does not protect you as well there.
-- Whoever leaves the company stays signed in for up to a month if the list has the whole company. Change the
-  passphrase to end it sooner.
+- Whoever leaves the company stays signed in for up to a month if the list has the whole company. Change
+  `OFFICE_TOKEN_KEY` to end it sooner.
 
 Another way to sign in is another `Auth` in `server/auth.go`.

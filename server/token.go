@@ -40,7 +40,7 @@ type claims struct {
 
 func newTokens(key, grant string) (*Tokens, error) {
 	if len(key) < 32 {
-		return nil, errors.New("OFFICE_TOKEN_KEY is missing or too short; ./office password makes one")
+		return nil, errors.New("OFFICE_TOKEN_KEY is missing or too short; use the output of: openssl rand -hex 32")
 	}
 	return &Tokens{key: []byte(key), grant: grant}, nil
 }

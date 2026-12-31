@@ -89,8 +89,8 @@ func (p *page) next(ctx context.Context) []event {
 	}
 }
 
-// The site is everything the window can load. The rail is at pageHost, and each office at a port of its own there. That
-// makes it another origin, which cannot reach the others or their storage. Nothing listens at those ports.
+// The site is everything the window can load: the rail, and the offices. Each has an address of its own; see officeOf. That
+// makes it another origin, which cannot reach the others or their storage.
 type site struct {
 	*offices
 	coming     map[*office]*page // the nil office is the rail
@@ -109,11 +109,11 @@ func newSite(s *offices) *site {
 
 // from tells which office asks; nil is the rail.
 func (s *site) from(r *http.Request) (o *office, ok bool) {
-	port, isOffice := strings.CutPrefix(r.Host, pageHost+":")
-	if !isOffice {
-		return nil, r.Host == pageHost
+	number, ok := officeOf(r.Host)
+	if !ok || number == "" {
+		return nil, ok
 	}
-	id, _ := strconv.Atoi(port)
+	id, _ := strconv.Atoi(number)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o = s.find(id)
@@ -206,7 +206,7 @@ func (s *site) start(w http.ResponseWriter, o *office) {
 		stored.WriteString("{}")
 	}
 	nonce := rand.Text()
-	script := strings.NewReplacer("OFFICE_ID", strconv.Itoa(id), "OFFICE_KEY", next.key, "STORED", stored.String()).Replace(pageScript)
+	script := strings.NewReplacer("OFFICE_ID", strconv.Itoa(id), "OFFICE_KEY", next.key, "STORED", stored.String(), "IN_BROWSER", strconv.FormatBool(inBrowser), "PAGE_ADDRESS", pageAddress).Replace(pageScript)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = strings.NewReplacer(
 		"'nonce-NONCE'", "'nonce-"+nonce+"'"+evalInRail,
@@ -215,6 +215,11 @@ func (s *site) start(w http.ResponseWriter, o *office) {
 }
 
 func (s *site) railCall(ctx context.Context, what string, body []byte) (any, error) {
+	if inBrowser {
+		if done, err := s.browserCall(what, body); done || err != nil {
+			return nil, err
+		}
+	}
 	var id int
 	if err := json.Unmarshal(body, &id); err != nil {
 		return nil, err
@@ -234,7 +239,42 @@ func (s *site) railCall(ctx context.Context, what string, body []byte) (any, err
 	return nil, nil
 }
 
+// browserCall is for what the window tells us on macOS and Windows.
+func (s *site) browserCall(what string, body []byte) (done bool, err error) {
+	switch what {
+	case "focused":
+		var is bool
+		if err = json.Unmarshal(body, &is); err == nil {
+			s.update(func() { s.focused = is })
+		}
+	case "clicked":
+		var on struct {
+			Office  int
+			Channel string
+		}
+		if err = json.Unmarshal(body, &on); err == nil {
+			s.open(on.Office, on.Channel)
+		}
+	case "showNumber":
+		var number int
+		if err = json.Unmarshal(body, &number); err == nil {
+			s.update(func() {
+				if number >= 1 && number <= len(s.list) {
+					s.active = s.list[number-1]
+				}
+			})
+		}
+	default:
+		return false, nil
+	}
+	return true, err
+}
+
 func (s *site) officeCall(ctx context.Context, o *office, what string, body []byte) (any, error) {
+	if inBrowser && what == "showNumber" { // the keys go to the page that has the focus
+		_, err := s.browserCall(what, body)
+		return nil, err
+	}
 	switch what {
 	case "next":
 		return s.pageOf(o).next(ctx), nil

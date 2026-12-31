@@ -1,4 +1,4 @@
-.PHONY: setup build server client desktop package client-for-desktop test test-desktop password
+.PHONY: setup build server client desktop package client-for-desktop test test-desktop test-linux password
 
 # What it needs besides Go and Node (macOS)
 setup:
@@ -35,6 +35,10 @@ client-for-desktop:
 test:
 	cd server && go vet ./... && go test -race ./...
 	cd client && npm run build && npm test
+
+# The Linux app, in a container: no windows. Needs Docker.
+test-linux: client-for-desktop
+	desktop/test/linux/run.sh
 
 # Opens windows of the test app, and takes some minutes
 test-desktop: client-for-desktop

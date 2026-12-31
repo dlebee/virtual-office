@@ -97,6 +97,8 @@ export const press = (app, office, text) => until(`${app.name} can press ${text}
 /** A picture and a tone in the place of the camera and microphone, and when they were live. */
 export const pretend = (app, office) => app.run(office, () => {
   window.live = []
+  const { play } = HTMLMediaElement.prototype
+  HTMLMediaElement.prototype.play = function () { this.muted = true; return play.call(this) } // the person at this computer should not hear it
   const clock = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 66)']))) // hidden pages have slow timers, workers do not
   MediaDevices.prototype.getUserMedia = async ({ audio, video }) => {
     const tracks = []

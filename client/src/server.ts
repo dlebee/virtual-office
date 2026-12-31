@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
 import { desktop } from './desktop'
-import { forgetLogin, fromInvitation, fromPassword, type Login, newNonce, openKey, savedLogin, saveLogin } from './keys'
+import { forgetLogin, fromInvitation, fromPassword, type Login, newNonce, savedLogin, saveLogin } from './keys'
 import type { Config } from './types'
 
 export type Session = { server: string; login: Login; config: Config; you: You }
@@ -104,9 +104,6 @@ export async function connect({ server, door }: Found, password?: string): Promi
   return signedIn({ ...saved, token: answer.token }, answer)
 }
 
-/** Whether this computer has the passphrase already. */
-export const hasPassphrase = ({ server, door }: Found) => { const saved = savedFor(server); return !!saved?.proof && saved.salt === door.auth.salt }
-
 export type GoogleSignIn = { challenge: string; value: string; idToken: string }
 
 /** Lets the person sign in with Google, in the browser. */
@@ -117,12 +114,9 @@ export async function askGoogle({ server }: Found): Promise<GoogleSignIn> {
   return { challenge, value, idToken: await desktop.signInWithGoogle(nonce) }
 }
 
-export async function finishGoogle({ server, door }: Found, google: GoogleSignIn, passphrase: string) {
-  const saved = savedFor(server)
-  const { salt } = door.auth
-  const { proof, secret } = saved?.proof && saved.salt === salt ? { proof: saved.proof, secret: saved.secret } : await fromPassword(salt, passphrase)
-  const answer = await post<Answer>(server, 'login', { ...google, proof, token: saved?.token })
-  return signedIn({ server, salt, token: answer.token, secret, proof }, answer)
+export async function finishGoogle({ server, door }: Found, google: GoogleSignIn) {
+  const answer = await post<Answer>(server, 'login', { ...google, token: savedFor(server)?.token })
+  return signedIn({ server, salt: door.auth.salt, token: answer.token, secret: answer.key }, answer)
 }
 
 /** Half of an invitation: the link. The code comes separately. */
@@ -142,16 +136,16 @@ export function readInvitation(link: string): Invitation | undefined {
 }
 
 export async function join({ server, door }: Found, { id, secret }: Invitation, code: string, name: string) {
-  const { link, proof, wrap } = await fromInvitation(id, secret, code)
+  const { link, proof } = await fromInvitation(id, secret, code)
   const answer = await post<Answer>(server, 'login', { invitation: id, link, proof, name, token: savedFor(server)?.token })
-  return signedIn({ server, salt: door.auth.salt, token: answer.token, secret: await openKey(id, wrap, answer.key), guest: true }, answer)
+  return signedIn({ server, salt: door.auth.salt, token: answer.token, secret: answer.key, guest: true }, answer)
 }
 
 /** What admins do with guests. The answer is always who there is now. */
 export type Guest = { id: string; name: string; full: string; by: string; until: number; open: number; state: 'invited' | 'locked' | 'joined' }
 type GuestRequest =
   | { do: 'list' }
-  | { do: 'add'; id: string; name: string; days: number; link: string; proof: string; key: string }
+  | { do: 'add'; id: string; name: string; days: number; link: string; proof: string }
   | { do: 'extend'; id: string; days: number }
   | { do: 'remove'; id: string }
 export const guests = ({ server, login }: Session, what: GuestRequest) => post<Guest[]>(server, 'guests', { token: login.token, ...what })

@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { finish, folder, goTo, launch, live, open as bare, PASSWORD, startOffice, steady, stopOffice, until } from './setup.mjs'
+import { finish, folder, goTo, launch, live, open as bare, startOffice, steady, stopOffice, until } from './setup.mjs'
 
 const PORT = 8170
 const OFFICE = `http://127.0.0.1:${PORT}`
@@ -88,11 +88,6 @@ const toBrowser = async (page, who, button = 'Sign in with Google') => {
   await tab.getByText('You can go back to the app.').waitFor()
   return tab
 }
-async function google(page, who) {
-  const tab = await toBrowser(page, who)
-  await page.getByLabel('Office passphrase').fill(PASSWORD)
-  return tab
-}
 const walkIn = async (page, computer) => {
   if (computer) await page.locator('input[name=computer]').fill(computer)
   await page.getByRole('button', { name: 'Walk in' }).click()
@@ -110,24 +105,17 @@ await finish(async () => {
   await boss.getByRole('button', { name: 'Sign in with Google' }).waitFor(); await shot(boss, '02-google')
   boss.leaving = true
   const no = await toBrowser(boss, 'Evil'); await shot(no, '04-back-to-app')
-  await boss.getByLabel('Office passphrase').fill(PASSWORD); await boss.getByRole('button', { name: 'Continue' }).click()
   await boss.getByText('evilgluwa.com) is not on the list').waitFor(); await shot(boss, '03-refused')
-  // wrong passphrase, then the right one, with the same sign-in
-  await toBrowser(boss, 'Boss', 'Sign in with Google again')
-  await boss.getByLabel('Office passphrase').fill('wrong one')
-  await boss.getByRole('button', { name: 'Continue' }).click()
-  await boss.getByText('that is not the office passphrase').waitFor(); await shot(boss, '05-passphrase')
   boss.leaving = false
-  await boss.getByLabel('Office passphrase').fill(PASSWORD)
-  await boss.getByRole('button', { name: 'Continue' }).click()
+  await toBrowser(boss, 'Boss')
   await boss.locator('input[name=computer]').waitFor(); assert.equal(await boss.getByLabel('Your name').inputValue(), 'Boss')
   await shot(boss, '06-computer-name')
   await walkIn(boss, 'PC')
 
   // Alex with two computers
-  const mac = await open(browser, SITE); await start(mac); await google(mac, 'Alex'); await mac.getByRole('button', { name: 'Continue' }).click()
+  const mac = await open(browser, SITE); await start(mac); await toBrowser(mac, 'Alex')
   await mac.locator('input[name=computer]').waitFor(); await mac.getByLabel('Your team').selectOption('product'); await walkIn(mac, 'MacBook')
-  const studio = await open(browser, SITE); await start(studio); await google(studio, 'Alex'); await studio.getByRole('button', { name: 'Continue' }).click()
+  const studio = await open(browser, SITE); await start(studio); await toBrowser(studio, 'Alex')
   await studio.locator('input[name=computer]').waitFor(); await walkIn(studio, 'Studio')
   await until(boss, 'two of Alex', () => window.office.state.value.people.filter((p) => p.name.startsWith('Alex · ')).length === 2)
   assert.equal(await boss.evaluate(() => Object.keys(window.office.state.value.desks).length), 1)
@@ -143,12 +131,12 @@ await finish(async () => {
   assert.equal(await mac.getByRole('button', { name: 'Guests' }).count(), 0)
   await boss.getByRole('button', { name: 'Close chat' }).click()
 
-  // Coming back: no passphrase, no Google
+  // Coming back: no Google
   studio.leaving = true; await studio.reload(); studio.leaving = false
   await until(boss, 'Studio is back by itself', () => window.office.state.value.people.some((p) => p.name === 'Alex · Studio'))
   await studio.getByRole('button', { name: 'Leave the office' }).waitFor()
 
-  // The month is over: Google again, but not the passphrase
+  // The month is over: Google again
   studio.leaving = true
   await studio.evaluate(() => { const l = JSON.parse(localStorage.getItem('office.login')); localStorage.setItem('office.login', JSON.stringify({ ...l, token: 'old' })) })
   await studio.reload()

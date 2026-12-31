@@ -29,8 +29,25 @@
   };
   void listen();
 
+  if (IN_BROWSER) {
+    addEventListener('keydown', (e) => {
+      if (!e.ctrlKey || e.altKey || e.shiftKey || !/^[1-9]$/.test(e.key)) return;
+      e.preventDefault();
+      void call('showNumber', Number(e.key));
+    }, true);
+  }
+
   if (!office) {
+    if (IN_BROWSER) {
+      let focused;
+      setInterval(() => { if (focused !== document.hasFocus()) void call('focused', focused = document.hasFocus()); }, 500);
+      on('notify')(({ title, body, ...from }) => {
+        const shown = new Notification(title, { body });
+        shown.onclick = () => { window.focus(); shown.close(); if (from.office) void call('clicked', from); };
+      });
+    }
     window.rail = {
+      addressOf: (id) => 'PAGE_ADDRESS'.replace('ID', id),
       onOffices: on('offices'), onReload: on('reload'),
       show: (id) => void call('show', id), remove: (id) => void call('remove', id), add: () => void call('add'),
     };

@@ -23,12 +23,14 @@ type Auth interface {
 	Describe() map[string]string
 	// Identify says who it is, as far as this way knows. It may take a moment.
 	Identify(context.Context, Login) (Account, error)
-	// Check looks at the password. It is quick, as only one at a time is checked.
+	// Check looks at the password, or uses up the sign-in. It is quick, as only one at a time is checked.
 	Check(Login) error
 	// Allowed says whether somebody who signed in before may still come in.
 	Allowed(Account) error
 	// Grant changes when everybody has to sign in again.
 	Grant() string
+	// Key is what calls and chats are encrypted with, for whoever is let in. It is empty when they make it themselves.
+	Key() string
 }
 
 // Account is who somebody is elsewhere. It is empty with a shared password.
@@ -75,6 +77,8 @@ func (a *passwordAuth) Describe() map[string]string {
 }
 
 func (a *passwordAuth) Grant() string { return a.salt } // every password has its own
+
+func (a *passwordAuth) Key() string { return "" } // it is made from the password, which we never see
 
 func (a *passwordAuth) Identify(context.Context, Login) (Account, error) { return Account{}, nil }
 

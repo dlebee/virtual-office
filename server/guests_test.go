@@ -22,7 +22,7 @@ type invitation struct{ id, link, proof string }
 func (o *testOffice) invite(admin, name string, days int) invitation {
 	o.t.Helper()
 	i := invitation{"guest-" + hashOf(name + o.t.Name())[:32], hashOf("secret of " + name), hashOf("secret and code of " + name)}
-	got := o.guests(admin, "add", i.id, days, map[string]any{"name": name, "link": i.link, "proof": i.proof, "key": strings.Repeat("a", 60)})
+	got := o.guests(admin, "add", i.id, days, map[string]any{"name": name, "link": i.link, "proof": i.proof})
 	if got.Status != 200 {
 		o.t.Fatal(got.Text)
 	}
@@ -68,7 +68,7 @@ func TestOnlyAdminsInvite(t *testing.T) {
 		}
 	}
 	guest := o.post("/api/login", sam.use())
-	if guest.Status != 200 || !guest.You.Guest || guest.You.Admin || guest.You.Name != "Sam Miller" || guest.Key != strings.Repeat("a", 60) {
+	if guest.Status != 200 || !guest.You.Guest || guest.You.Admin || guest.You.Name != "Sam Miller" || guest.Key != o.auth.Key() {
 		t.Fatalf("%+v", guest)
 	}
 	for name, token := range map[string]string{"guest": guest.Token, "colleague": o.signInAs(alex, "").Token, "nobody": "", "forged": admin + "x"} {
@@ -270,10 +270,10 @@ func TestGuestsOutliveARestart(t *testing.T) {
 	if o.line(admin, sam.id).By != "boss@gluwa.com" {
 		t.Fatal("forgot who invited them")
 	}
-	b, err := openBuilding(o.config, store, "google:another passphrase")
+	b, err := openBuilding(o.config, store, "google:another key")
 	ok(t, err)
 	if len(b.guests) != 0 {
-		t.Fatal("guests of another passphrase, whose key is no good now")
+		t.Fatal("guests from before the key was changed")
 	}
 }
 

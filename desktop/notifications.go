@@ -1,4 +1,4 @@
-//go:build !drive
+//go:build !drive && !linux
 
 package main
 
