@@ -7,7 +7,8 @@ export type SealedMessage = { from: string; name: string; at: number; body: stri
 type Request =
   | { type: 'provider'; place: string; provider: 'livekit' | 'meet' }
   | { type: 'join-livekit'; place: string }
-  | { type: 'desk' | 'spot'; place: string }
+  | { type: 'desk' | 'spot'; place: string; seat?: number }
+  | { type: 'rest'; area: string; at: Offset }
   | { type: 'back' | 'hallway' | 'open-shared' }
   | { type: 'add-spot'; area: string; name: string; size: number; minutes: number }
   | { type: 'remove-spot'; place: string }

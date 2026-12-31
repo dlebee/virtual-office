@@ -221,6 +221,10 @@ func (b *Building) giveDesk(person *Person) {
 }
 
 func (b *Building) joinSpot(person *Person, spot string) error {
+	return b.joinSeat(person, spot, nil)
+}
+
+func (b *Building) joinSeat(person *Person, spot string, preferred *int) error {
 	area, n, err := parsePlace(spot, "spot")
 	if err != nil {
 		return err
@@ -237,11 +241,22 @@ func (b *Building) joinSpot(person *Person, spot string) error {
 	} else {
 		return errors.New("that meeting spot is gone")
 	}
-	if person.Spot == spot {
+	if person.Spot == spot && preferred == nil {
 		person.At = nil // back to their seat
 		return nil
 	}
-	seat := b.freeSeat(func(other *Person) bool { return other.Spot == spot })
+	seat := b.freeSeat(func(other *Person) bool { return other != person && other.Spot == spot })
+	if preferred != nil {
+		if *preferred < 0 || *preferred >= size {
+			return errors.New("no such seat")
+		}
+		for _, other := range b.people {
+			if other != person && other.Spot == spot && other.Seat == *preferred {
+				return errors.New("that seat is taken")
+			}
+		}
+		seat = *preferred
+	}
 	if seat >= size {
 		return errors.New("that meeting spot is full")
 	}
@@ -249,6 +264,18 @@ func (b *Building) joinSpot(person *Person, spot string) error {
 	person.Spot, person.Seat, person.Area, person.At = spot, seat, area, nil
 	b.closeEmpty()
 	return nil
+}
+
+// Public seats have a unique position relative to their area. Check it while
+// the request lock is held, before anybody moves or leaves their call.
+func (b *Building) rest(person *Person, area string, at Point) error {
+	for _, other := range b.people {
+		if other != person && other.Area == area && other.At != nil && math.Hypot(other.At.X-at.X, other.At.Z-at.Z) < 0.1 {
+			return errors.New("that seat is taken")
+		}
+	}
+	_, err := b.walk(person, area, "", at)
+	return err
 }
 
 // walk follows somebody walking by themselves: to a point in an area, and the spot they stopped at, if any.

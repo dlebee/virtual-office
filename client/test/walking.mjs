@@ -69,10 +69,17 @@ await finish(async () => {
   await until(ben, 'Ben sees me inside', () => window.office.state.value.people.find((p) => p.name === 'Me').area === 'engineering')
   await silent(me, 'Me in an office')
 
-  // A right click walks there, around the desks, and the others see it. A left click on the floor does not.
+  // The wheel walks there, around the desks, and the others see it. A left click on the floor does not.
   await steady(me)
   const goal = { x: office.x, z: office.label.z + 0.7 } // in front of the office, where its name is
   await clickAt(me, goal.x, 0, goal.z, 'right')
+  const walkHere = me.getByRole('menuitem', { name: 'Walk here' })
+  await walkHere.waitFor()
+  assert.equal(await me.evaluate(() => window.office.scene.heading), false)
+  await me.keyboard.press('Escape')
+  await walkHere.waitFor({ state: 'hidden' })
+  await clickAt(me, goal.x, 0, goal.z, 'right')
+  await walkHere.click()
   await until(me, 'I go where it was clicked', () => window.office.scene.heading)
   await until(me, 'I get to where I clicked', () => !window.office.scene.heading && window.office.scene.settled)
   const got = await where(me, 'Me')
@@ -84,6 +91,7 @@ await finish(async () => {
   }, [got.x, got.z])
   await steady(me)
   await clickAt(me, desk.x, 0, desk.z - 3, 'right') // and the keys take over at once
+  await me.getByRole('menuitem', { name: 'Run here' }).click()
   await me.keyboard.press('KeyA')
   await until(me, 'the keys take over', () => !window.office.scene.heading && window.office.scene.settled)
 

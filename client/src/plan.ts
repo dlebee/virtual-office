@@ -480,6 +480,12 @@ function furnitureOf(spot: Omit<Spot, 'seats'>, color: string): { props: Prop[];
 
 const REACH = 0.85 // from the desk to who works there, sitting or standing
 
+/** Only the working side of the desk attracts a person who stops walking. */
+export function besideDesk(plan: Plan, id: string, at: Offset) {
+  const desk = plan.desks.find((d) => d.id === id)
+  return !!desk && at.z < desk.z && Math.hypot(at.x - desk.x, at.z - desk.z + REACH) <= 1.2
+}
+
 /** A seat of a meeting spot. */
 export const seatAt = (spot: Spot, seat: number): Point => spot.seats[seat % spot.seats.length]
 

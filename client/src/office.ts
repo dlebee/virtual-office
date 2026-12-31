@@ -175,8 +175,9 @@ const send: Link['send'] = (request) => {
   link?.send(request)
 }
 
-export function go(place: string) {
-  send({ type: place.includes('/desk-') ? 'desk' : 'spot', place })
+export const rest = (area: string, at: Offset) => send({ type: 'rest', area, at })
+export function go(place: string, seat?: number) {
+  send({ type: place.includes('/desk-') ? 'desk' : 'spot', place, seat })
 }
 export const goBack = () => send({ type: 'back' })
 export const giveUpDesk = () => send({ type: 'hallway' })

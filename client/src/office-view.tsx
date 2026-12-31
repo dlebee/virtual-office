@@ -1,4 +1,4 @@
-import { Armchair, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
+import { PersonStanding, Armchair, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { looksOf } from './avatars'
 import { directChannel, show, shown, unread, unreadCount } from './chat'
@@ -11,10 +11,10 @@ import { Extensions } from './extensions/panel'
 import { Face, LookPicker } from './face'
 import { GuestList } from './guests'
 import { Card, MeetingGrid } from './meeting'
-import { offer, joinLiveKit, switchProvider, openMeet, useMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, me, microphone, notice, myself, openShared, removeSpot, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
-import { areaName, fromOffset, layOut, type Plan, sizeName, spotName, standing } from './plan'
+import { offer, joinLiveKit, switchProvider, openMeet, useMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, rest, me, microphone, notice, myself, openShared, removeSpot, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
+import { areaAt, toOffset, areaName, fromOffset, layOut, type Plan, sizeName, spotName, standing } from './plan'
 import { JUMP, keys, watchReactions } from './reactions'
-import { Scene, type Sign } from './scene'
+import { Scene, type MapTarget, type Sign } from './scene'
 import type { Session } from './server'
 import { scrolled } from './side-by-side'
 import { type Action, ReactionWheel, Wheel } from './wheel'
@@ -128,6 +128,7 @@ export function OfficeView({ session }: { session: Session }) {
   const { config } = session
   const host = useRef<HTMLDivElement>(null)
   const [scene, setScene] = useState<Scene>()
+  const [target, setTarget] = useState<MapTarget>()
   const [board, setBoard] = useState('')
   const [chosen, setChosen] = useState('') // whom to do something with
   const [following, setFollowing] = useState('')
@@ -163,15 +164,20 @@ export function OfficeView({ session }: { session: Session }) {
       else if (kind !== 'person') go(place)
       else if (id !== me.value) setChosen(id)
     })
+    made.options = setTarget
     made.scrolled = scrolled
     setScene(made)
     return () => made.end()
   }, [])
   useEffect(() => {
     if (!scene) return
+    setTarget(undefined)
     scene.showPlan(plan)
     scene.drive({
       id: me.value,
+      desk: () => state.value?.people.find((p) => p.id === me.value)?.desk ?? '',
+      back: goBack,
+      rest,
       hasRoom: (id) => !state.value?.ghost && (state.value?.people.filter((p) => p.spot === id && p.id !== me.value).length ?? 0) < (plan.spots.find((s) => s.id === id)?.size ?? 0),
       walked,
       sit: go,
@@ -279,6 +285,32 @@ export function OfficeView({ session }: { session: Session }) {
     ...(other.spot && other.spot !== mine?.spot ? [{ name: 'Join them', icon: <Users />, key: 'Digit6', run: () => go(other.spot) }] : []),
   ]
 
+  const choices: Action[] = []
+  if (target && scene) {
+    const { place, ground, seat, publicSeat } = target
+    const option = (name: string, icon: Action['icon'], run: () => void) =>
+      choices.push({ name, icon, key: 'Digit' + (choices.length + 1), run })
+    option('Walk here', <Footprints />, () => scene.headFor(ground, false))
+    option('Run here', <PersonStanding />, () => scene.headFor(ground, true))
+    if (publicSeat) {
+      const area = areaAt(plan, publicSeat)
+      option('Sit here', <Armchair />, () => { scene.letGo(); rest(area, toOffset(plan, area, publicSeat)) })
+    } else if (place?.startsWith('board/')) {
+      option('Open board', <LayoutGrid />, () => setBoard(place.slice(6)))
+    } else if (place?.startsWith('person/')) {
+      if (place.slice(7) !== me.value) option('Person actions', <Users />, () => setChosen(place.slice(7)))
+    } else if (place && plan.desks.some((d) => d.id === place)) {
+      const owner = now?.desks[place]
+      if (mine?.desk === place) option('Back to desk', <Armchair />, goBack)
+      else if (!owner) option('Take desk', <Armchair />, () => go(place))
+    } else if (place && plan.spots.some((s) => s.id === place)) {
+      if (seat !== undefined && !now?.people.some((p) => p.spot === place && p.seat === seat && p.id !== me.value)) {
+        option('Sit here', <Armchair />, () => go(place, seat))
+      }
+      option('Join meeting', <VideoIcon />, () => go(place))
+    }
+  }
+
   void callChanges.value
   const tracks = [call.room?.localParticipant, ...(call.room?.remoteParticipants.values() ?? [])].flatMap((p) => [...(p?.trackPublications.values() ?? [])])
   const nameOf = (id: string) => now?.people.find((p) => p.id === id)?.name ?? 'Somebody'
@@ -336,6 +368,9 @@ export function OfficeView({ session }: { session: Session }) {
             )
           })}
         </div>
+        {target && !inGrid && <Wheel label="Map actions" actions={choices} close={() => setTarget(undefined)}>
+          <button onClick={() => setTarget(undefined)}>Cancel</button>
+        </Wheel>}
         {reacting && <ReactionWheel pick={react} close={() => setReacting(false)} />}
         {other && <Wheel label={other.name} actions={actions} close={() => setChosen('')} />}
         <footer>

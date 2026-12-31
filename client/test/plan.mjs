@@ -6,7 +6,7 @@ registerHooks({ resolve: (name, context, next) => {
   const again = context.parentURL?.match(/\?.+$/)?.[0] ?? '' // the same files once more, as if on another computer
   return next(/^\.\.?\//.test(name) && !/\.\w+(\?.*)?$/.test(name) ? `${name}.ts${again}` : name, context)
 } })
-const { areaAt, isFree, layOut, route, seatAt, standing } = await import('../src/plan.ts')
+const { besideDesk, areaAt, isFree, layOut, route, seatAt, standing } = await import('../src/plan.ts')
 const { solidOf, toPath, toRect } = await import('../src/scenery.ts')
 const other = await import('../src/plan.ts?again')
 if (other.layOut === layOut) throw new Error('it is not a second one')
@@ -61,6 +61,10 @@ for (const [name, config] of Object.entries(configs)) {
     const problems = []
     const wrong = (...what) => problems.push(what.map((o) => (typeof o === 'number' ? o.toFixed(1) : o)).join(' '))
     const plan = layOut(structuredClone(config), shared, extra)
+    for (const d of plan.desks) {
+      const near = { x: d.x + 0.6, z: d.z - 1.3 }
+      if (!besideDesk(plan, d.id, near) || besideDesk(plan, '', near) || besideDesk(plan, d.id, { x: d.x, z: d.z + 0.1 }) || besideDesk(plan, d.id, { x: d.x, z: d.z - 3 })) wrong('desk return zone', d.id)
+    }
     const [ground, ...areas] = plan.areas
     const { court } = plan
 
@@ -154,7 +158,9 @@ for (const [name, config] of Object.entries(configs)) {
         if (s.rug.d < area.d - 1.5) wrong(s.id, 'does not fill its side')
         const own = plan.props.filter((p) => /^couch/.test(p.kind) && toRect(area, p.x, p.z) === 0)
         for (const p of own) if (Math.abs(p.x - s.rug.x) > s.rug.w / 2 - 0.6 || Math.abs(p.z - s.rug.z) > s.rug.d / 2 - 0.6) wrong(p.kind, 'of', s.id, 'is not on its rug')
-        if (own.length < 8) wrong(s.id, 'is no couch')
+        const cushions = own.filter((p) => p.kind === 'couch-seat' && toRect(s.rug, p.x, p.z) === 0)
+        if (cushions.length !== s.size || cushions.some((c) => !s.seats.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < 0.1))) wrong(s.id, 'has an unusable cushion')
+        if (own.filter((p) => p.kind === 'couch-arm').length < 2 || !own.some((p) => p.kind === 'couch-table')) wrong(s.id, 'missing couch furniture')
         for (const d of plan.desks) if (Math.abs(d.x - s.rug.x) < s.rug.w / 2 + 1.1 && Math.abs(d.z - 0.5 - s.rug.z) < s.rug.d / 2 + 1) wrong(d.id, 'is on', s.id)
         continue
       }

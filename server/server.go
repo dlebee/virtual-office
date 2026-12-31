@@ -68,6 +68,7 @@ type link struct {
 }
 
 type request struct {
+	Seat     *int   `json:"seat"`
 	Type     string `json:"type"`
 	Provider string `json:"provider"`
 	Place    string `json:"place"`
@@ -331,7 +332,9 @@ func (s *Server) handle(l *link, req request) {
 	case "desk":
 		err = s.building.takeDesk(l.person, req.Place)
 	case "spot":
-		err = s.building.joinSpot(l.person, req.Place)
+		err = s.building.joinSeat(l.person, req.Place, req.Seat)
+	case "rest":
+		err = s.building.rest(l.person, req.Area, req.At)
 	case "back":
 		s.building.back(l.person)
 	case "hallway":

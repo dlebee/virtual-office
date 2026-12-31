@@ -130,7 +130,11 @@ await finish(async () => {
   await me.keyboard.press('ArrowUp', { delay: 300 })
   await me.getByRole('button', { name: 'Sit down (E)' }).waitFor({ state: 'detached' })
   await until(ben, 'Me stepped away', () => window.office.state.value.people.find((p) => p.name === 'Me').at !== null)
-  await me.getByRole('button', { name: 'Back to my desk' }).click()
+  await me.evaluate(() => {
+    const { scene, state, me, plan } = window.office
+    const desk = plan.desks.find((d) => d.id === state.value.people.find((p) => p.id === me.value).desk)
+    scene.headFor({ x: desk.x, z: desk.z - 1.5 }, false)
+  })
   await until(ben, 'Me is back', () => window.office.state.value.people.find((p) => p.name === 'Me').at === null)
   await Promise.all([moves(me, 'Work'), moves(ben, 'Work')])
   await arrived(ben, 'Me')

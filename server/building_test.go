@@ -310,3 +310,36 @@ func TestAddedSpotsKeepTheirPlace(t *testing.T) {
 		t.Fatal("the free place is not used again")
 	}
 }
+
+func TestPickSeats(t *testing.T) {
+	b, enter := testBuilding(t)
+	a, c := enter("one"), enter("two")
+	const room = "hall/spot-1"
+	first, last := 0, 1
+	ok(t, b.joinSeat(a, room, &last))
+	refused(t, b.joinSeat(c, room, &last))
+	if c.Spot != "" || a.Seat != 1 {
+		t.Fatal("seat conflict changed either person")
+	}
+	ok(t, b.joinSpot(c, room))
+	if c.Seat != 0 {
+		t.Fatal("automatic seat was occupied")
+	}
+	refused(t, b.joinSeat(a, room, &first))
+	for _, bad := range []int{-1, 2} {
+		refused(t, b.joinSeat(a, room, &bad))
+	}
+	b.back(c)
+	ok(t, b.joinSeat(a, room, &first))
+	if a.Seat != 0 {
+		t.Fatal("could not change seats")
+	}
+	p := Point{1, 2}
+	ok(t, b.rest(c, hall, p))
+	refused(t, b.rest(a, hall, p))
+	if a.Spot != room {
+		t.Fatal("lost meeting on seat conflict")
+	}
+	b.back(c)
+	ok(t, b.rest(a, hall, p))
+}

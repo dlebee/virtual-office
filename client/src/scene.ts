@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Centerpiece, type CenterpieceConfig } from './centerpiece'
-import { type Area, areaAt, fromOffset, isFree, openNear, type Plan, type Point, route, seatAt, seatNear, spotAt, toOffset } from './plan'
+import { type Area, areaAt, besideDesk, fromOffset, isFree, openNear, type Plan, type Point, route, seatAt, seatNear, spotAt, toOffset } from './plan'
 import { bodyOf } from './avatars'
 import { Desks } from './desks'
 import { disc, furnish, type Placed, ribbon, slab, together } from './furniture'
@@ -11,7 +11,11 @@ import { areaOf, type Offset } from './types'
 /** `pose` is what they do when they are there: an animation. */
 export type Figure = Point & { id: string; avatar: string; color: string; place: string; walked: boolean; pose: string }
 /** The person who walks with the keys. */
+export type MapTarget = { place?: string; ground: Offset; seat?: number; publicSeat?: Offset }
 export type Walker = {
+  desk: () => string
+  back: () => void
+  rest: (area: string, at: Offset) => void
   id: string
   hasRoom: (spot: string) => boolean
   walked: (area: string, at: Offset, spot: string, running: boolean) => void
@@ -121,6 +125,7 @@ export class Scene {
   private turning = false
   private lettered = NaN // the turn that the words on the ground are made for
   private following = '' // who walks somewhere by themselves
+  options?: (target: MapTarget) => void
   private press?: { x: number; y: number }
   private walker?: Walker
   private readonly held = new Set<string>()
@@ -184,10 +189,22 @@ export class Scene {
     })
 
     const canvas = this.renderer.domElement
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault())
     canvas.addEventListener('pointerdown', (e) => { this.press = { x: e.clientX, y: e.clientY } })
     canvas.addEventListener('pointerup', (e) => {
       if (!this.press || Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 5) return
-      if (e.button === 2 || (e.button === 0 && e.ctrlKey)) return this.headFor(e, e.shiftKey) // on a Mac, Control makes it a right click
+      if (e.button === 2 || (e.button === 0 && e.ctrlKey)) {
+        if (this.covered || this.placing || !this.plan.areas.length) return
+        const ground = this.groundAt(e)
+        if (!ground) return
+        const place = this.placeAt(e)
+        const cushion = this.rayAt(e).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -SEAT), new THREE.Vector3())
+        const spot = this.plan.spots.find((s) => s.id === place)
+        const seat = cushion && spot ? spot.seats.findIndex((s) => Math.hypot(s.x - cushion.x, s.z - cushion.z) < 0.5) : -1
+        const publicSeat = !place && cushion ? seatNear(this.plan, cushion, 0.7) : undefined
+        this.options?.({ ground, place, seat: seat < 0 ? undefined : seat, publicSeat })
+        return
+      }
       if (e.button !== 0) return
       if (this.placing) {
         const point = this.groundAt(e)
@@ -275,15 +292,13 @@ export class Scene {
   }
 
   /** We walk to where they clicked on the ground, around what is in the way. */
-  private headFor(e: PointerEvent, running: boolean) {
+  headFor(at: Offset, running: boolean) {
     const robot = this.robots.get(this.walker?.id ?? '')
-    const at = this.rayAt(e).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0)), new THREE.Vector3())
-    const [ground] = this.plan.areas
-    if (!robot || this.covered || !at || Math.abs(at.x - ground.x) > ground.w / 2 || Math.abs(at.z - ground.z) > ground.d / 2) return
+    if (!robot || this.covered) return
     const goal = openNear(this.plan, at)
     if (!goal) return
     robot.path = route(this.plan, robot.root.position, goal).map(({ x, z }) => new THREE.Vector3(x, 0, z))
-    robot.running = running || lengthOf(robot.path, robot.root.position) > FAR
+    robot.running = running
     robot.pose = 'Idle'
     robot.exact = false
     robot.nearest = Infinity
@@ -487,7 +502,8 @@ export class Scene {
         this.scene.add(root)
       }
       this.dress(robot, figure)
-      if (figure.id === this.walker?.id && (figure.walked || performance.now() - this.drove < 400)) {
+      const resting = figure.walked && this.settled && seatNear(this.plan, target, 0.03)
+      if (figure.id === this.walker?.id && !resting && (figure.walked || performance.now() - this.drove < 400)) {
         robot.place = figure.place // they are where the keys took them
         robot.pose = 'Idle'
         if (figure.walked) this.rest(robot, target)
@@ -684,15 +700,18 @@ export class Scene {
       this.showPeople(this.figures)
       return
     }
-    const seat = settled && !leader && !spotAt(this.plan, here) ? seatNear(this.plan, here, NEAR_SEAT) : undefined
-    if (seat && !this.isTaken(robot, seat.x, seat.z)) {
-      const at = new THREE.Vector3(seat.x, 0, seat.z)
-      if (here.distanceTo(at) > 0.03) robot.path = [at]
-      this.rest(robot, at)
-      this.report = ''
-      this.moved(walker.id, at)
-      walker.walked(areaAt(this.plan, at), toOffset(this.plan, areaAt(this.plan, at), at), '', false)
-      return
+    if (settled && !leader && !spotAt(this.plan, here)) {
+      if (besideDesk(this.plan, walker.desk(), here)) {
+        walker.back()
+        return
+      }
+      const seat = seatNear(this.plan, here, NEAR_SEAT)
+      if (seat && !this.isTaken(robot, seat.x, seat.z)) {
+        this.report = ''
+        const area = areaAt(this.plan, seat)
+        walker.rest(area, toOffset(this.plan, area, seat))
+        return
+      }
     }
     const area = areaAt(this.plan, here)
     const spot = spotAt(this.plan, here)?.id ?? ''

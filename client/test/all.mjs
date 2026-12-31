@@ -5,7 +5,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const TESTS = ['plan', 'meetings', 'walking', 'crowd', 'ghosts', 'actions', 'movement', 'door', 'signin', 'providers', 'boards', 'servers']
+const TESTS = ['plan', 'seats', 'meetings', 'walking', 'crowd', 'ghosts', 'actions', 'movement', 'door', 'signin', 'providers', 'boards', 'servers']
 const PATIENCE = 150_000
 const AT_ONCE = 4 // each draws the office in several browsers: more of them, and they are only late
 

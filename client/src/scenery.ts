@@ -33,14 +33,12 @@ const put = (kind: string, x: number, z: number, turn = 0, color?: string, size 
 /** How deep an office is at least, for a couch with this many seats. */
 export const couchNeeds = (size: number) => Math.max(9, size + 0.6)
 
-/**
- * A lounge along the whole side of an office that is this deep, from its middle and looking along +z: a couch with ends
- * that come forward, and two low tables. As many of its cushions are seats as it is for, from the middle outwards.
- */
+/** Match each visible cushion to one place in the call. Longer lounges wrap around the ends. */
 export function couch(size: number, deep: number) {
-  const row = Math.floor(deep - 3.8)
+  const row = Math.min(size, Math.floor(deep - 3.8))
   const [behind, side] = [-1.5, row / 2 + 0.5]
-  const pieces: Prop[] = [-1, 1].map((way) => put('couch-table', way * Math.max(1.9, side - 2.1), 0))
+  const tables = row < 5 ? [0] : [-1, 1]
+  const pieces: Prop[] = tables.map((way) => put('couch-table', way * Math.max(1.9, side - 2.1), 0))
   const seats: Seat[] = []
   for (let i = 0; i < row; i++) {
     const x = i - (row - 1) / 2
@@ -48,15 +46,20 @@ export function couch(size: number, deep: number) {
     seats.push({ x, z: behind + 0.06, facing: 0 })
   }
   for (const way of [-1, 1]) {
+    const length = way < 0 ? Math.ceil((size - row) / 2) : Math.floor((size - row) / 2)
+    if (!length) {
+      pieces.push(put('couch-arm', way * (side - 0.4), behind, 0))
+      continue
+    }
     pieces.push(put('couch-corner', way * side, behind, way < 0 ? 0 : -half))
-    for (const i of [1, 2]) {
+    for (let i = 1; i <= length; i++) {
       pieces.push(put('couch-seat', way * side, behind + i, -way * half))
       seats.push({ x: way * (side - 0.06), z: behind + i, facing: -way * half })
     }
-    pieces.push(put('couch-arm', way * side, behind + 2.6, -way * half))
+    pieces.push(put('couch-arm', way * side, behind + length + 0.6, -way * half))
   }
   seats.sort((a, b) => Math.hypot(a.x, a.z - behind) - Math.hypot(b.x, b.z - behind))
-  return { pieces, seats: seats.slice(0, size) }
+  return { pieces, seats }
 }
 
 /** Always the same numbers, so the trees are at the same place for everybody. */
