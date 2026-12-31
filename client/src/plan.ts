@@ -1,5 +1,5 @@
 import { couch, couchNeeds, fill, type Path, type Prop, type Rect, type Round, type Seat, seatsOf, solidOf, toPath, toRect } from './scenery'
-import { areaOf, type Config, type ExtraSpot, type Offset, type Person } from './types'
+import { areaOf, type BoardConfig, type Config, type ExtraSpot, type Offset, type Person } from './types'
 
 export type Point = { x: number; z: number; facing: number }
 /** `label` is where its name begins, and who is inside below that; both are at most `most` wide. */
@@ -13,7 +13,7 @@ export type Spot = { id: string; name: string; x: number; z: number; r: number; 
 /** The courtyard, around 0, 0: `w` and `d` to its edge, and the floors in it. */
 export type Court = { w: number; d: number; walks: Rect[]; alcoves: Rect[]; beds: Rect[] }
 /** `props` is everything that stands around, `solid` what nobody walks through, and `paths` what stays free, in the courtyard too. */
-export type Plan = { areas: Area[]; desks: Desk[]; spots: Spot[]; props: Prop[]; solid: Round[]; seats: Seat[]; paths: Path[]; court: Court }
+export type Plan = { boards: (BoardConfig & Offset)[]; areas: Area[]; desks: Desk[]; spots: Spot[]; props: Prop[]; solid: Round[]; seats: Seat[]; paths: Path[]; court: Court }
 
 const TEAM_COLORS = ['#5b9bd0', '#7f9648', '#b5483a', '#8a6bb0', '#3f9a93', '#c9783a', '#4d6fb8', '#c06a92', '#5c9a5f', '#9a7b4f', '#5a8fa8', '#d1903f']
 const SHARED_COLOR = '#e0a93b'
@@ -117,7 +117,7 @@ export function layOut(config: Config, shared: string[], extra: ExtraSpot[]): Pl
 
   const ground = { x: (bounds.left + bounds.right) / 2, z: (bounds.top + bounds.bottom) / 2, w: bounds.right - bounds.left + EDGE * 2, d: bounds.bottom - bounds.top + EDGE * 2 }
   const plan: Plan = {
-    areas: [{ id: 'hall', name: 'Courtyard', color: '#cbbfa6', kind: 'hall', ...ground, anchor: { x: -13.7, z: 0 }, label: { x: 0, z: court.d - GALLERY / 2, most: 9 } }],
+    boards: [], areas: [{ id: 'hall', name: 'Courtyard', color: '#cbbfa6', kind: 'hall', ...ground, anchor: { x: -13.7, z: 0 }, label: { x: 0, z: court.d - GALLERY / 2, most: 9 } }],
     desks: [], spots: [], props: [], solid: [], seats: [], court: { ...court, alcoves: [...court.alcoves, ...more.map((c) => ({ x: c.x, z: c.z, w: c.size - 0.3, d: c.size - 0.3 }))] }, paths: [...court.paths, ...lanes],
   }
   const thing = (kind: string, x: number, z: number, turn = 0, color?: string, size = 1): Prop => ({ kind, x, z, turn, size, color })
@@ -189,7 +189,16 @@ export function layOut(config: Config, shared: string[], extra: ExtraSpot[]): Pl
   const now = [...areas.flatMap((a, i) => (a.kind === 'shared' && shared.includes(a.id) ? around(places[i].x, places[i].z, a, places[i].label) : [])), ...plan.court.alcoves.slice(cells.length)]
   plan.props.push(...fill(whole, busy, always.lanes).filter(({ x, z }) => Math.abs(x - ground.x) < ground.w / 2 - 0.9 && Math.abs(z - ground.z) < ground.d / 2 - 0.9
     && now.every((b) => toRect(b, x, z) > 0.8) && lanes.every((lane) => toPath(lane, x, z) > 0.7)))
-  plan.solid = solidOf(plan.props)
+  // Reserve a garden corner in place of its lantern. Beds follow the size of the courtyard.
+  for (const board of config.boards ?? []) {
+    const bed = court.beds.find(b => board.place === 'square-' + (b.z < 0 ? 'n' : 's') + (b.x < 0 ? 'w' : 'e'))
+    if (!bed) continue
+    const x = bed.x + Math.sign(bed.x) * (bed.w / 2 - 0.9)
+    const z = bed.z + Math.sign(bed.z) * (bed.d / 2 - 0.9)
+    plan.props = plan.props.filter(p => !['lantern', 'orange-tree'].includes(p.kind) || Math.hypot(p.x - x, p.z - z) > 2)
+    plan.boards.push({ ...board, x, z })
+  }
+  plan.solid = [...solidOf(plan.props), ...plan.boards.map(({ x, z }) => ({ x, z, r: 0.56 }))]
   const taken = plan.spots.flatMap((s) => s.seats)
   plan.seats = seatsOf(plan.props).filter((s) => !taken.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < 0.1))
   return plan

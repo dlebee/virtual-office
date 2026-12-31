@@ -171,3 +171,15 @@ kbd { padding: 0 6px; border-radius: 5px; background: #ffffff33; font: 600 11px/
 .once { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--sand); overflow-wrap: anywhere; }
 .once code { font-size: 13px; }
 .once .code { font-size: 24px; font-weight: 700; letter-spacing: 0.08em; }
+
+.extensions { position: absolute; right: 14px; top: 14px; z-index: 215; }
+.extensions aside:not([hidden]) { display: grid; gap: 10px; width: min(375px, 88vw); max-height: 78vh; overflow: auto; overflow-wrap: anywhere; background: var(--paper); border: 1px solid var(--line); border-radius: 20px; padding: 16px; box-shadow: 0 6px 24px #1b2a4133; }
+.extensions aside > div, .extensions section > div { display: flex; align-items: center; justify-content: space-between; }
+.extensions section { padding: 10px; background: #e6f3df; border-radius: 12px; }
+.extensions table { width: 100%; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.extensions tr > :first-child { text-align: left; }
+.extensions code { display: block; font-size: 12px; background: #fff; padding: 5px; border-radius: 6px; }
+.extensions summary { cursor: pointer; }
+.extensions section > div > span { display: flex; gap: 4px; }
+.extensions td:not(:first-child) { width: 25%; white-space: nowrap; }
+.extensions td svg { display: block; width: 100%; margin: 3px 0; }

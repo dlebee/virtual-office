@@ -132,6 +132,8 @@ export async function join_(app, office, name) {
   const id = (await app.ids()).at(-1)
   await has(app, id, '[name=server]')
   await type(app, id, '[name=server]', office.address)
+  await press(app, id, 'Continue')
+  await has(app, id, '[name=password]')
   await type(app, id, '[name=password]', office.password)
   await press(app, id, 'Continue')
   await has(app, id, '[name=name]')

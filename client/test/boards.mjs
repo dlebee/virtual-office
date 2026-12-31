@@ -1,0 +1,104 @@
+import { createHash } from 'node:crypto'
+import assert from 'node:assert/strict'
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { enter, finish, folder, launch, open, signIn, startOffice } from './setup.mjs'
+
+await finish(async () => {
+  const config = join(folder, 'boards.yaml')
+  for (const name of ['gluwa.glb', 'creditcoin.glb']) copyFileSync('../deploy/gluwa/' + name, join(folder, name))
+  writeFileSync(config, readFileSync('../server/office.yaml', 'utf8') + '\ncenterpiece: { models: [gluwa.glb, creditcoin.glb], hologram: true }\nboards:\n  - { source: pocket-gecko, tokens: [spacecoin-2, creditcoin-2], place: square-nw }\n')
+  const page = await open(await launch(), await startOffice(8200, { env: { OFFICE_CONFIG: config } }))
+  page.setDefaultTimeout(7500)
+  const calls = []
+  const hour = Math.floor(Date.now() / 3600000) - 1
+  const candles = price => Array.from({ length: 169 }, (_, ago) => [(hour - ago) * 3600, 0, 0, 0, ({ 0: price, 24: 100, 168: 80 })[ago] ?? 99 + 4 * Math.sin(ago / 3) - ago / 10])
+  await page.route('https://raw.githubusercontent.com/org/board/v1/*', route => route.fulfill({ body: readFileSync('src/extensions/' + route.request().url().split('/').pop()) }))
+  await page.route('https://www.okx.com/api/v5/market/candles?*', route => {
+    calls.push(route.request().url())
+    return route.fulfill({ json: { data: candles(90).map(([time, ...rest]) => [String(time * 1000), ...rest]) } })
+  })
+  await page.route(/^https:\/\/api\.(coingecko|geckoterminal|exchange\.coinbase)\.com\//, route => {
+    const url = route.request().url()
+    calls.push(url)
+    const json = url.includes('/search?') ? { coins: [{ id: 'uniswap', symbol: 'UNI', name: 'Uniswap' }, { id: 'creditcoin-2', symbol: 'CTC', name: 'Creditcoin' }] }
+      : url.includes('/coins/creditcoin-2') ? { symbol: 'ctc', market_data: { current_price: { usd: 0.1 } }, platforms: {}, tickers: [{ market: { identifier: 'okex' }, coin_id: 'creditcoin-2', base: 'CTC', target: 'USDT' }] }
+      : url.includes('/coins/') ? { symbol: url.includes('spacecoin-2') ? 'space' : 'uni', market_data: { current_price: { usd: 5 } }, platforms: { ethereum: '0xabc' }, tickers: [{ market: { identifier: 'gdax' }, coin_id: url.includes('spacecoin-2') ? 'spacecoin-2' : 'uniswap', base: 'UNI', target: 'USD' }] }
+      : url.includes('/tokens/') ? { data: [{ attributes: { address: 'pool' }, relationships: { base_token: { data: { id: 'eth_0xabc' } }, dex: { data: { id: 'Uniswap' } } } }] }
+      : url.includes('/ohlcv/') ? { data: { attributes: { ohlcv_list: candles(110) } } }
+      : candles(90)
+    return route.fulfill({ json })
+  })
+  await signIn(page)
+  await enter(page, 'Ana')
+  const click = name => page.getByRole('button', { name, exact: true }).click()
+  await click('Extensions')
+  await page.getByText(/Review office board/).click()
+  await page.getByText('Approve and enable').waitFor()
+  assert.equal(calls.length, 0)
+  await click('Approve and enable')
+  await page.getByText('DEX · No pool').waitFor()
+  assert.equal(await page.getByText('Move', { exact: true }).count(), 0)
+  await page.waitForFunction(() => window.office.scene.centerpiece?.turning.length === 2)
+  await page.locator('.extensions td svg').first().waitFor()
+  assert.equal(await page.locator('.extensions section').last().locator('svg[aria-label]').count() >= 2, true)
+  assert.ok(calls.some(url => url.includes('/coins/spacecoin-2?')))
+  await page.waitForTimeout(400)
+  await click('Close extensions')
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: 'test/gluwa-boards.png' })
+  await click('Extensions')
+  await page.getByText(/Office · Pocket Gecko/).click()
+  await click('Disable')
+  await page.route('https://raw.githubusercontent.com/org/bad/v1/*', route => route.fulfill(route.request().url().endsWith('.wasm')
+    ? { body: 'bad' } : { body: readFileSync('src/extensions/office.json') }))
+  await page.getByLabel('GitHub source').fill('org/bad@v1')
+  await click('Review from GitHub')
+  await page.getByText('Plugin checksum mismatch.').waitFor()
+  await page.getByLabel('GitHub source').fill('org/board@v1')
+  await click('Review from GitHub')
+  await click('Approve and place')
+  await page.mouse.move(485, 445)
+  await page.waitForFunction(() => window.office.scene.placing?.board.visible)
+  await page.mouse.click(485, 445)
+  await page.getByLabel('Search CoinGecko').fill('uni')
+  await page.getByText('+ Uniswap · UNI (uniswap)').click()
+  for (const value of ['+10.00%', '+37.50%', '-10.00%', '+12.50%']) await page.getByText(value, { exact: true }).waitFor()
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  await page.screenshot({ path: 'test/boards.png' })
+  await click('Close extensions')
+  await page.mouse.click(485, 405)
+  await page.getByText('+37.50%', { exact: true }).waitFor()
+  await page.getByLabel('Search CoinGecko').fill('ctc')
+  await page.getByText('+ Creditcoin · CTC (creditcoin-2)').click()
+  await page.getByText('DEX · No pool').waitFor()
+  await click('Move creditcoin-2 up')
+  assert.match(await page.locator('.extensions section').first().innerText(), /CTC/)
+  await click('Move')
+  await page.mouse.move(600, 440)
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: 'test/board-preview.png' })
+  await page.mouse.click(600, 440)
+  await click('Close extensions')
+  await click('Extensions')
+  await page.getByText(/Personal · Pocket Gecko · creditcoin-2, uniswap/).click()
+  await click('Remove uniswap')
+  await click('Uninstall')
+  assert.equal(await page.getByText(/Personal · Pocket Gecko · creditcoin-2, uniswap/).count(), 0)
+  const wasm = readFileSync('test/fixtures/board/plugin.wasm')
+  let requests = ['https://example.org/other/*']
+  let count = 0
+  await page.route('https://example.org/**', route => { count++; return route.fulfill({ json: 'Hello office' }) })
+  await page.route('https://raw.githubusercontent.com/org/banner/v1/*', route => route.fulfill(route.request().url().endsWith('.wasm')
+    ? { body: wasm } : { json: { name: 'Banner', api: 'board/1', requests, sha256: createHash('sha256').update(wasm).digest('hex') } }))
+  await page.getByLabel('GitHub source').fill('org/banner@v1')
+  for (const expected of ['Request not approved.', 'Hello office']) {
+    await click('Review from GitHub')
+    await click('Approve and place')
+    await page.mouse.click(460, 455)
+    await page.getByText(expected, { exact: true }).waitFor()
+    assert.equal(count, expected === 'Hello office' ? 1 : 0)
+    await click('Uninstall')
+    requests = ['https://example.org/office/*']
+  }
+})

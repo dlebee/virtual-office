@@ -3,7 +3,9 @@ import type { CenterpieceConfig } from './centerpiece'
 export type CommonArea = { id: string; name: string; spots: number[] | null; center?: number }
 /** The higher `center` is, the closer it is to the courtyard. */
 export type Team = { id: string; name: string; desks: number; spots: number[] | null; center?: number }
+export type BoardConfig = { source: string; tokens: string[]; place: 'square-nw' | 'square-ne' | 'square-sw' | 'square-se' }
 export type Config = {
+  boards?: BoardConfig[]
   callProviders?: ('meet' | 'livekit')[]
   company: string
   hallwaySpots: number[] | null

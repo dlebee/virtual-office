@@ -108,7 +108,7 @@ export class Scene {
   private building = new THREE.Group()
   private signs = new THREE.Group()
   private targets: THREE.Object3D[] = []
-  private plan: Plan = { areas: [], desks: [], spots: [], props: [], solid: [], seats: [], paths: [], court: { w: 0, d: 0, walks: [], alcoves: [], beds: [] } }
+  private plan: Plan = { boards: [], areas: [], desks: [], spots: [], props: [], solid: [], seats: [], paths: [], court: { w: 0, d: 0, walks: [], alcoves: [], beds: [] } }
   private readonly furniture = new THREE.Group()
   readonly desks = new Desks()
   private readonly grounds = new THREE.Group()
@@ -189,10 +189,24 @@ export class Scene {
       if (!this.press || Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 5) return
       if (e.button === 2 || (e.button === 0 && e.ctrlKey)) return this.headFor(e, e.shiftKey) // on a Mac, Control makes it a right click
       if (e.button !== 0) return
+      if (this.placing) {
+        const point = this.groundAt(e)
+        if (point) this.placing.commit(point)
+        return
+      }
       const place = this.placeAt(e)
       if (place) this.picked(place)
     })
-    canvas.addEventListener('pointermove', (e) => { canvas.style.cursor = this.placeAt(e) ? 'pointer' : 'grab' })
+    canvas.addEventListener('pointermove', (e) => {
+      if (!this.placing) {
+        canvas.style.cursor = this.placeAt(e) ? 'pointer' : 'grab'
+        return
+      }
+      const point = this.groundAt(e)
+      canvas.style.cursor = point ? 'crosshair' : 'not-allowed'
+      this.placing.board.visible = !!point
+      if (point) this.placing.board.position.set(point.x, 0, point.z)
+    })
     const { signal } = this.listening
     window.addEventListener('keydown', (e) => {
       this.shift = e.shiftKey
@@ -225,6 +239,32 @@ export class Scene {
     dispose(this.scene)
     this.renderer.dispose()
     this.renderer.domElement.remove()
+  }
+
+  private groundAt(e: PointerEvent) {
+    const point = this.rayAt(e).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0)), new THREE.Vector3())
+    const ground = this.plan.areas[0]
+    if (point && Math.abs(point.x - ground.x) <= ground.w / 2 && Math.abs(point.z - ground.z) <= ground.d / 2) {
+      return { x: point.x, z: point.z }
+    }
+  }
+
+  private placing?: { board: THREE.Group; commit: (position: Offset) => void }
+  private boards = new Set<THREE.Group>()
+
+  addBoard(board: THREE.Group, commit?: (position: Offset) => void) {
+    if (commit) this.placing = { board, commit }
+    this.boards.add(board)
+    this.scene.add(board)
+    return () => {
+      if (this.placing?.board === board) {
+        this.placing = undefined
+        this.renderer.domElement.style.cursor = 'grab'
+      }
+      this.boards.delete(board)
+      this.scene.remove(board)
+      dispose(board)
+    }
   }
 
   private rayAt(e: PointerEvent) {
@@ -260,7 +300,7 @@ export class Scene {
   private placeAt(e: PointerEvent): string | undefined {
     const ray = this.rayAt(e)
     // People first: who sits at a desk is inside of what can be clicked of it.
-    const [first] = [[...this.robots.values()].map((r) => r.root), this.targets].flatMap((these) => ray.intersectObjects(these).slice(0, 1))
+    const [first] = [[...this.robots.values()].map((r) => r.root), [...this.boards], this.targets].flatMap((these) => ray.intersectObjects(these).slice(0, 1))
     let hit: THREE.Object3D | null = first?.object ?? null
     while (hit && !hit.userData.place) hit = hit.parent
     return hit?.userData.place
@@ -833,6 +873,7 @@ export class Scene {
     }
     if (this.covered) return
     this.centerpiece?.frame(delta)
+    for (const board of this.boards) board.getObjectByName('display')?.quaternion.copy(this.camera.quaternion)
     this.renderer.render(this.scene, this.camera)
     this.placeCards()
   }

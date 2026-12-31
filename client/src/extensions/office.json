@@ -1,0 +1,13 @@
+{
+  "api": "market-board/1",
+  "name": "Pocket Gecko",
+  "sha256": "b3274e6d6a42917df4229dad6f2b6dc8d9931f4fe5d521167da581daaa3942a8",
+  "requests": [
+    "https://api.coingecko.com/api/v3/search?query=*",
+    "https://api.coingecko.com/api/v3/coins/*?localization=false&market_data=true&community_data=false&developer_data=false",
+    "https://api.geckoterminal.com/api/v2/networks/*/tokens/*/pools",
+    "https://api.geckoterminal.com/api/v2/networks/*/pools/*/ohlcv/hour?limit=180&currency=usd&token=*",
+    "https://www.okx.com/api/v5/market/candles?instId=*-USDT&bar=1H&limit=180",
+    "https://api.exchange.coinbase.com/products/*/candles?granularity=3600"
+  ]
+}

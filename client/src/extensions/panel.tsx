@@ -1,0 +1,218 @@
+import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
+import { ArrowDown, ArrowUp, Puzzle, X } from 'lucide-preact'
+import { IconButton } from '../controls'
+import { keyFor } from '../desktop'
+import type { Scene } from '../scene'
+import type { BoardConfig, Offset } from '../types'
+import { boardAt } from './board'
+import { broker, example, render, review, type Package } from './host'
+import { changeColor, dollars, percent, prices, search, trend, type Row } from './markets'
+
+type Shared = BoardConfig & Offset
+type Board = Omit<BoardConfig, 'place'> & Offset & { id: string; pkg: Package; shared?: boolean }
+type Props = { scene: Scene; office: string; shared: Shared[]; selected: string; open: (id: string) => void }
+const sharedId = (config: BoardConfig) => JSON.stringify([config.source, config.tokens, config.place])
+
+function Tokens({ board, save }: { board: Board; save: (board: Board) => void }) {
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<Awaited<ReturnType<typeof search>>>([])
+  const [status, setStatus] = useState('')
+  useEffect(() => {
+    setResults([])
+    setStatus('')
+    if (query.trim().length < 2) return
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
+      setStatus('Searching…')
+      try {
+        const found = await search(broker(board.pkg, controller.signal), query.trim())
+        if (controller.signal.aborted) return
+        setResults(found)
+        setStatus(found.length ? '' : 'No tokens found.')
+      } catch (e) { if (!controller.signal.aborted) setStatus((e as Error).message) }
+    }, 450)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [query, board.pkg])
+  return <>
+    <input type="search" aria-label="Search CoinGecko" placeholder="Search CoinGecko by token or symbol" value={query} onInput={e => setQuery(e.currentTarget.value)} />
+    {status && <small role="status">{status}</small>}
+    {results.map(coin => <button key={coin.id} disabled={board.tokens.includes(coin.id)} onClick={() => {
+      save({ ...board, tokens: [...board.tokens, coin.id] })
+      setQuery('')
+      setResults([])
+    }}>+ {coin.name} · {coin.symbol} ({coin.id})</button>)}
+  </>
+}
+
+function Permissions({ pkg }: { pkg: Package }) {
+  return <details><summary>Approved URLs · GET only</summary>{pkg.requests.map(p => <code key={p}>{p}</code>)}<small>SHA-256 {pkg.sha256}</small></details>
+}
+
+function Active({ board, scene, visible, save, move, remove, placing, draft }: {
+  board: Board; scene: Scene; placing: boolean; draft: boolean; visible: boolean; save: (board: Board) => void; move: () => void; remove: () => void
+}) {
+  const custom = board.pkg.api === 'board/1'
+  const [lines, setLines] = useState<string[]>(['Loading…'])
+  const tokens = custom ? board.tokens : [...board.tokens].sort()
+  const items = JSON.stringify(tokens)
+  const [rows, setRows] = useState<Row[]>([])
+  const [refresh, setRefresh] = useState(0)
+  const [asOf, setAsOf] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    if (draft) return
+    const load = async () => {
+      if (custom) {
+        try {
+          const next = await render(board.pkg, board.tokens, controller.signal)
+          if (!controller.signal.aborted) setLines(next)
+        } catch (e) {
+          if (!controller.signal.aborted) setLines([(e as Error).message])
+        }
+      } else {
+        const next = await Promise.all(board.tokens.map(id => prices(board.pkg, id, controller.signal)))
+        if (!controller.signal.aborted) setRows(next)
+      }
+      if (!controller.signal.aborted) {
+        setAsOf(new Date().toLocaleTimeString())
+      }
+    }
+    void load()
+    const timer = setInterval(load, 15 * 60_000)
+    return () => { clearInterval(timer); controller.abort() }
+  }, [items, board.pkg, refresh, draft])
+  useLayoutEffect(() => {
+    const ordered = board.tokens.flatMap(id => rows.filter(row => row.id === id))
+    const model = boardAt(board.id, board, board.pkg.name, ordered, custom ? lines : undefined, placing)
+    if (draft) model.visible = false
+    return scene.addBoard(model, placing ? (p: Offset) => save({ ...board, ...p }) : undefined)
+  }, [scene, board, rows, lines, custom, placing, draft])
+  function shift(index: number, by: number) {
+    const tokens = [...board.tokens]
+    const [id] = tokens.splice(index, 1)
+    tokens.splice(index + by, 0, id)
+    save({ ...board, tokens })
+  }
+  if (!visible) return null
+  return <>
+    <b>🦎 {board.pkg.name}</b>
+    <small>{board.shared ? 'Managed by this office' : 'Only on this device'} · {board.source} · ({board.x.toFixed(1)}, {board.z.toFixed(1)})</small>
+    {custom && <section>{lines.map((line, i) => <p key={i}>{line}</p>)}</section>}
+    {board.tokens.map((id, index) => {
+      const row = rows.find(r => r.id === id)
+      return <section key={id}>
+        <div><b>{row?.symbol ?? id} {row && dollars(row.price)}</b>
+          {!board.shared && <span>
+            {index > 0 && <IconButton small icon={ArrowUp} label={'Move ' + id + ' up'} onClick={() => shift(index, -1)} />}
+            {index < board.tokens.length - 1 && <IconButton small icon={ArrowDown} label={'Move ' + id + ' down'} onClick={() => shift(index, 1)} />}
+            <IconButton small icon={X} label={'Remove ' + id} onClick={() => save({ ...board, tokens: board.tokens.filter(t => t !== id) })} /></span>}</div>
+        {custom ? null : !row ? 'Loading…' : row.error ? <small>{row.error}</small> :
+          <table><thead><tr><th>Venue</th><th>24h</th><th>7d</th></tr></thead><tbody>
+            {[row.dex, row.cex].map((v, i) => <tr key={i}><td>{i ? 'CEX' : 'DEX'} · {v.name}</td>{([24, 168] as const).map(hours => {
+              const path = trend(v, hours)
+              const value = hours === 24 ? v.day : v.week
+              return <td key={hours} style={{ color: changeColor(value) }}>{percent(value)}
+                {path && <svg viewBox="-3 -3 186 46" aria-label={hours === 24 ? '24 hour trend' : '7 day trend'}><path d={path} fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" /></svg>}
+              </td>
+            })}</tr>)}
+          </tbody></table>}
+      </section>
+    })}
+    {!board.shared && board.tokens.length < 4 && (custom ? <form onSubmit={e => {
+      e.preventDefault()
+      const value = String(new FormData(e.currentTarget).get('value'))
+      if (!board.tokens.includes(value)) save({ ...board, tokens: [...board.tokens, value] })
+      e.currentTarget.reset()
+    }}><input name="value" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={100} aria-label="Board item" placeholder="Item ID" /><button>Add item</button></form> : <Tokens board={board} save={save} />)}
+    <small>{!custom && 'USD price by CoinGecko. Changes use completed hourly candles. A dash means missing data.'} {asOf && 'Checked ' + asOf}</small>
+    <Permissions pkg={board.pkg} />
+    <div><button onClick={() => setRefresh(refresh + 1)}>Refresh</button>
+      {!board.shared && <button onClick={move}>Move</button>}
+      <button onClick={remove}>{board.shared ? 'Disable' : 'Uninstall'}</button></div>
+  </>
+}
+
+export function Extensions({ scene, office, shared, selected, open }: Props) {
+  const key = keyFor('office.boards.' + office)
+  const [boards, setBoards] = useState<Board[]>(() => {
+    try {
+      const saved: Board[] = JSON.parse(localStorage.getItem(key) ?? '[]')
+      return saved.flatMap(b => {
+        if (!b.shared) return [b]
+        const config = shared.find(c => sharedId(c) === b.id)
+        return config ? [{ ...b, ...config }] : []
+      })
+    } catch { return [] }
+  })
+  const [source, setSource] = useState('')
+  const [candidate, setCandidate] = useState<{ pkg: Package; config?: Shared }>()
+  const [moving, setMoving] = useState<Board>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [controller] = useState(() => new AbortController())
+  useEffect(() => () => controller.abort(), [controller])
+  function change(next: Board[], id: string) {
+    try {
+      localStorage.setItem(key, JSON.stringify(next))
+      setBoards(next)
+      setCandidate(undefined)
+      setMoving(undefined)
+      setError('')
+      open(id)
+    } catch { setError('Could not save boards on this device.') }
+  }
+  function save(board: Board) {
+    change([...boards.filter(b => b.id !== board.id), board], board.id)
+  }
+  const draft = moving && !boards.some(b => b.id === moving.id) ? moving : undefined
+  useEffect(() => {
+    if (!moving) return
+    const cancel = (e: KeyboardEvent) => { if (e.key === 'Escape') setMoving(undefined) }
+    window.addEventListener('keydown', cancel)
+    return () => window.removeEventListener('keydown', cancel)
+  }, [moving])
+  async function preview(name: string, config?: Shared) {
+    setBusy(true)
+    setError('')
+    try { setCandidate({ pkg: await review(name, controller.signal), config }) }
+    catch (e) { setError((e as Error).message) }
+    finally { setBusy(false) }
+  }
+  function approve() {
+    if (!candidate) return
+    const { pkg, config } = candidate
+    if (config) return save({ ...config, id: sharedId(config), pkg, shared: true })
+    setMoving({ id: crypto.randomUUID(), source: pkg.source, pkg, x: 0, z: 0, tokens: [] })
+    setCandidate(undefined)
+  }
+  const close = () => { setMoving(undefined); setCandidate(undefined); setError(''); open('') }
+  const list = selected === 'list'
+  return <div class="extensions" onKeyDown={e => { if (e.key === 'Escape') close() }}>
+    {!selected && <IconButton label="Extensions" icon={Puzzle} onClick={() => open('list')} />}
+    <aside hidden={!selected} aria-label="Extensions">
+      <div><button class="plain" onClick={() => { close(); open('list') }}><b>Extensions</b></button><IconButton small label="Close extensions" icon={X} onClick={close} /></div>
+      {error && <p class="problem" role="alert">{error}</p>}
+      {moving ? <p>Move the pointer to preview {moving.pkg.name}. Click to place or press Esc to cancel.</p>
+        : list && (candidate ? <>
+          <b>{candidate.pkg.name} · {candidate.pkg.source}</b>
+          <small>Allow requests directly from this device? {candidate.pkg.api === 'board/1' ? 'The plugin can send configured token IDs to the listed URLs.' : 'Searches, token IDs and market pairs go to the listed URLs.'} Refreshes every 15 minutes while in the office.</small>
+          {candidate.pkg.requests.map(p => <code key={p}>{p}</code>)}
+          <small>SHA-256 {candidate.pkg.sha256}</small>
+          <button class="gold" onClick={approve}>{candidate.config ? 'Approve and enable' : 'Approve and place'}</button>
+          <button onClick={() => setCandidate(undefined)}>Cancel</button>
+        </> : <>
+          {boards.map(b => <button key={b.id} onClick={() => open(b.id)}>{b.shared ? 'Office' : 'Personal'} · {b.pkg.name} · {b.tokens.join(', ')}</button>)}
+          {shared.filter(c => !boards.some(b => b.id === sharedId(c))).map(c =>
+            <button key={sharedId(c)} disabled={busy} onClick={() => preview(c.source, c)}>Review office board · {c.source} · {c.tokens.join(', ')} · {c.place}</button>)}
+          <b>Personal boards</b>
+          <button class="gold" disabled={busy} onClick={() => preview(example)}>🦎 Add Pocket Gecko</button>
+          <small>Compare 24h and 7d changes on DEX and CEX markets. Pick up to four tokens.</small>
+          <input aria-label="GitHub source" value={source} placeholder="owner/repo@tag" onInput={e => setSource(e.currentTarget.value)} />
+          <button disabled={busy || !source.trim()} onClick={() => preview(source.trim())}>Review from GitHub</button>
+          <small>Reviewing a GitHub board downloads office.json and plugin.wasm from raw.githubusercontent.com.</small>
+        </>)}
+      {(draft ? [...boards, draft] : boards).map(board => <Active placing={moving?.id === board.id} draft={board === draft} key={board.id} board={board} scene={scene} visible={!moving && selected === board.id} save={save}
+        move={() => setMoving(board)} remove={() => change(boards.filter(b => b !== board), 'list')} />)}
+    </aside>
+  </div>
+}

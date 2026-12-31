@@ -11,7 +11,14 @@ import (
 	"github.com/goccy/go-yaml"
 )
 
+type Board struct {
+	Source string   `yaml:"source" json:"source"`
+	Tokens []string `yaml:"tokens" json:"tokens"`
+	Place  string   `yaml:"place" json:"place"`
+}
+
 type Config struct {
+	Boards        []Board      `yaml:"boards" json:"boards,omitempty"`
 	Providers     []string     `yaml:"call_providers" json:"callProviders"`
 	Company       string       `yaml:"company" json:"company"`
 	HallwaySpots  []int        `yaml:"hallway_spots" json:"hallwaySpots"`
@@ -119,6 +126,32 @@ func (c *Config) fill() {
 func (c *Config) check() error {
 	var problems []error
 	bad := func(format string, args ...any) { problems = append(problems, fmt.Errorf("- "+format, args...)) }
+	places := map[string]bool{}
+	source := regexp.MustCompile(`^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+$`)
+	for i, board := range c.Boards {
+		if board.Source != "pocket-gecko" && (!source.MatchString(board.Source) || strings.Contains(board.Source, "..") || len(board.Source) > 180) {
+			bad("boards[%d]: use pocket-gecko or owner/repo@tag", i)
+		}
+		switch board.Place {
+		case "square-nw", "square-ne", "square-sw", "square-se":
+			if places[board.Place] {
+				bad("boards[%d]: duplicate place", i)
+			}
+			places[board.Place] = true
+		default:
+			bad("boards[%d]: choose square-nw, square-ne, square-sw or square-se", i)
+		}
+		if len(board.Tokens) < 1 || len(board.Tokens) > 4 {
+			bad("boards[%d]: choose one to four tokens", i)
+		}
+		tokens := map[string]bool{}
+		for _, token := range board.Tokens {
+			if !validID.MatchString(token) || tokens[token] || len(token) > 100 {
+				bad("boards[%d]: invalid or duplicate CoinGecko ID", i)
+			}
+			tokens[token] = true
+		}
+	}
 	if c.Providers != nil && len(c.Providers) == 0 {
 		bad("call_providers needs at least one provider")
 	}
