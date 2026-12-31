@@ -68,7 +68,8 @@ await finish(async () => {
 
   // Bunny hopping: a jump right at the landing makes them faster, and it wears off.
   await me.evaluate(() => {
-    const { scene, me } = window.office
+    const { scene, me, plan: { court } } = window.office
+    scene.robots.get(me.value).root.position.set(court.w - 2, 0, court.d - 2) // the way around the courtyard is long and free
     window.speeds = []
     window.boosts = []
     window.hopping = setInterval(() => {
