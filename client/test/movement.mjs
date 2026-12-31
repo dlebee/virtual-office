@@ -66,6 +66,28 @@ await finish(async () => {
   await Promise.all([moves(me, 'Idle'), moves(ben, 'Idle')])
   near(await place(me), before, 'the jump went somewhere')
 
+  // Bunny hopping: a jump right at the landing makes them faster, and it wears off.
+  await me.evaluate(() => {
+    const { scene, me } = window.office
+    window.speeds = []
+    window.boosts = []
+    window.hopping = setInterval(() => {
+      const robot = scene.robots.get(me.value)
+      const left = robot.actsUntil - performance.now()
+      if (robot.acting !== 'Jump' || left < 100) scene.jump()
+      window.boosts.push(scene.boost)
+    }, 20)
+  })
+  const heardJumps = ben.received.length
+  await me.keyboard.down('KeyA')
+  await until(me, 'three hops', () => Math.max(...window.boosts) > 1.5)
+  await me.keyboard.up('KeyA')
+  await me.evaluate(() => clearInterval(window.hopping))
+  assert.ok(await me.evaluate(() => Math.max(...window.speeds)) > walking * 1.3, 'hopping is not faster')
+  assert.ok(ben.received.slice(heardJumps).filter((m) => m.includes('"jump"')).length >= 3, 'Ben did not see every hop')
+  await until(me, 'it wears off', () => window.office.scene.boost < 1.01)
+  await Promise.all([moves(me, 'Idle'), moves(ben, 'Idle')])
+
   // At a desk people sit, until they want to stand.
   const desk = 'engineering/desk-1'
   await goTo(me, desk)

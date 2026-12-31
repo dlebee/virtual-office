@@ -195,6 +195,7 @@ export function OfficeView({ session }: { session: Session }) {
       else if (id !== me.value) setChosen(id)
     })
     made.options = setTarget
+    made.jumped = () => react(JUMP)
     made.scrolled = scrolled
     setScene(made)
     return () => made.end()
@@ -286,7 +287,7 @@ export function OfficeView({ session }: { session: Session }) {
       else if (e.code === 'KeyV') scene?.tilt()
       else if (e.code === 'Space') {
         if (scene?.covered || (e.target as Element).closest?.('button, a, [role=menu], [role=dialog]')) return
-        react(JUMP)
+        scene?.jump()
       }
       else if (reaction) react(reaction[0])
       else return

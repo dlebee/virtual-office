@@ -30,6 +30,11 @@ export type Sign = { text: string; free: boolean }
 const WALK = 11 // units per second, by themselves
 const DRIVE = 8 // with the keys
 const RUN = 1.8 // times as fast
+// Bunny hopping: who jumps again right when they land gets faster every time. On the ground it wears off.
+const HOP = 1.17 // times as fast with every hop
+const HOPS = 2.6 // and never more than this
+const EARLY = 250 // ms before landing that a jump still counts for the next hop
+const LATE = 180 // ms after it
 const FAR = 30 // units; whoever has to go further by themselves runs
 const STRIDE = 0.3 // units at once, so nobody runs through a thin thing on a slow computer
 const LAG = 0.15 // seconds to get where somebody else just was; more than REPORT, so they never stop in between
@@ -133,6 +138,10 @@ export class Scene {
   private walker?: Walker
   private readonly held = new Set<string>()
   private shift = false
+  private boost = 1 // from hopping
+  private again = false // jumps when they land
+  /** Tells the others that we jumped. */
+  jumped: () => void = () => {}
   private readonly listening = new AbortController()
   private drove = -Infinity // when, in ms
   private reported = -Infinity
@@ -546,6 +555,22 @@ export class Scene {
     }
   }
 
+  /** Jumps now, or when we land if that is soon. */
+  jump() {
+    const robot = this.robots.get(this.walker?.id ?? '')
+    if (!robot) return
+    const now = performance.now()
+    const landed = robot.acting === 'Jump' ? robot.actsUntil : -Infinity
+    if (now < landed) {
+      this.again = landed - now < EARLY
+      return
+    }
+    this.again = false
+    if (this.held.size) this.boost = Math.min(HOPS, this.boost * (now - landed < LATE ? HOP : 1))
+    this.react(this.walker!.id, 'Jump')
+    this.jumped()
+  }
+
   /** Shows a move once. */
   react(id: string, move: string) {
     const robot = this.robots.get(id)
@@ -666,6 +691,9 @@ export class Scene {
     let [ahead, right] = [0, 0]
     if (this.covered) this.held.clear()
     for (const code of this.held) { ahead += KEYS[code][0]; right += KEYS[code][1] }
+    const landed = robot.acting === 'Jump' ? robot.actsUntil : -Infinity
+    if (this.again && now >= landed) this.jump()
+    else if (now > landed + LATE) this.boost = 1 + (this.boost - 1) * Math.exp((ahead || right ? -3 : -10) * delta)
     const here = robot.root.position
     if (ahead || right) this.followee = ''
     if (ahead || right || this.followee || !robot.path.length) this.heading = false
@@ -693,9 +721,10 @@ export class Scene {
       const look = this.controls.target.clone().sub(this.camera.position).setY(0).normalize()
       const step = new THREE.Vector3(look.x * ahead - look.z * right, 0, look.z * ahead + look.x * right).normalize()
       robot.facing = Math.atan2(step.x, step.z)
-      const distance = DRIVE * (robot.running ? RUN : 1) * delta
+      const distance = DRIVE * (robot.running ? RUN : 1) * this.boost * delta
       const strides = Math.ceil(distance / STRIDE)
       step.multiplyScalar(distance / strides)
+      const from = here.clone()
       const free = (x: number, z: number) => isFree(this.plan, { x, z }) && !this.isTaken(robot, x, z)
       for (let i = 0; i < strides; i++) {
         const stuck = !isFree(this.plan, here)
@@ -703,10 +732,11 @@ export class Scene {
         if (stuck || free(here.x + step.x, here.z)) here.x += step.x
         if (stuck || free(here.x, here.z + step.z)) here.z += step.z
       }
+      if (here.distanceTo(from) < distance / 4) this.boost = 1 // into a wall
     }
     if (this.settled && now - this.drove > SETTLE + 1000) return
     if (!this.goal) {
-      const shift = here.clone().sub(this.controls.target).setY(0).multiplyScalar(1 - Math.exp(-3 * delta))
+      const shift = here.clone().sub(this.controls.target).setY(0).multiplyScalar(1 - Math.exp(-3 * this.boost * delta))
       this.controls.target.add(shift)
       this.camera.position.add(shift)
     }
