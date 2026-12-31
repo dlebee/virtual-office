@@ -22,8 +22,10 @@ const (
 
 // officeOf reads the address of a page. Nothing listens at these ports; they only make each office another origin.
 func officeOf(host string) (id string, ok bool) {
-	id, ok = strings.CutPrefix(host, pageHost+":")
-	return id, ok || host == pageHost
+	if host == pageHost {
+		return "", true // the rail
+	}
+	return strings.CutPrefix(host, pageHost+":")
 }
 
 func run() error {
