@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -69,10 +70,6 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	mediaPort, err := strconv.Atoi(env("OFFICE_MEDIA_PORT", "7890"))
-	if err != nil {
-		return fmt.Errorf("OFFICE_MEDIA_PORT: %w", err)
-	}
 	proxies, err := parseProxies(env("OFFICE_TRUSTED_PROXIES", "127.0.0.0/8,::1/128"))
 	if err != nil {
 		return err
@@ -82,23 +79,30 @@ func serve() error {
 	ctx, fail := context.WithCancelCause(ctx)
 	defer fail(nil)
 
-	// The credentials of the video server are new every time.
-	key, secret := "office", rand.Text()+rand.Text()
 	server := &Server{
-		config: config, auth: auth, tokens: tokens, building: building, links: map[string]*link{}, mediaKey: key, mediaSecret: secret,
+		config: config, auth: auth, tokens: tokens, building: building, links: map[string]*link{},
 		guesses: newLimiter(limitTries), proxies: proxies,
 	}
-	server.hangUp = func(room, person string) {
-		server.removeFromCall(fmt.Sprintf("http://127.0.0.1:%d", mediaPort), room, person)
+	var mediaPort int
+	if slices.Contains(config.Providers, "livekit") {
+		mediaPort, err = strconv.Atoi(env("OFFICE_MEDIA_PORT", "7890"))
+		if err != nil {
+			return fmt.Errorf("OFFICE_MEDIA_PORT: %w", err)
+		}
+		server.mediaKey, server.mediaSecret = "office", rand.Text()+rand.Text()
+		server.hangUp = func(room, person string) {
+			server.removeFromCall(fmt.Sprintf("http://127.0.0.1:%d", mediaPort), room, person)
+		}
+
+		ended, err := startMedia(ctx, mediaPort, server.mediaKey, server.mediaSecret)
+		if err != nil {
+			return err
+		}
+		closed := make(chan struct{})
+		go func() { fail(<-ended); close(closed) }()
+		defer func() { fail(nil); <-closed }() // never leave the video server behind
 	}
 	handler := routes(server, mediaPort)
-	ended, err := startMedia(ctx, mediaPort, key, secret)
-	if err != nil {
-		return err
-	}
-	closed := make(chan struct{})
-	go func() { fail(<-ended); close(closed) }()
-	defer func() { fail(nil); <-closed }() // never leave the video server behind
 	go server.tidy(ctx)
 	defer server.save()
 
@@ -117,7 +121,7 @@ func serve() error {
 func routes(server *Server, mediaPort int) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/door", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, map[string]any{"company": server.config.Company, "auth": server.auth.Describe()})
+		respond(w, map[string]any{"company": server.config.Company, "auth": server.auth.Describe(), "meet": slices.Contains(server.config.Providers, "meet")})
 	})
 	mux.HandleFunc("POST /api/login", server.serveLogin)
 	mux.HandleFunc("POST /api/renew", server.serveRenew)
@@ -141,9 +145,11 @@ func routes(server *Server, mediaPort int) http.Handler {
 	mux.HandleFunc("GET /api/link", server.serveLink)
 
 	// Clients reach the video server through this one, so there is a single address to know.
-	media := server.callsOnly(proxyTo(&url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", mediaPort)}))
-	mux.Handle("/media/rtc", http.StripPrefix("/media", media))
-	mux.Handle("/media/rtc/", http.StripPrefix("/media", media))
+	if slices.Contains(server.config.Providers, "livekit") {
+		media := server.callsOnly(proxyTo(&url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", mediaPort)}))
+		mux.Handle("/media/rtc", http.StripPrefix("/media", media))
+		mux.Handle("/media/rtc/", http.StripPrefix("/media", media))
+	}
 
 	// Clients are desktop apps and other websites. That is safe because nothing here relies on cookies:
 	// every request has to bring the password or a token itself.

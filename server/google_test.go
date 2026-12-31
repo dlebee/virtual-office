@@ -48,7 +48,7 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 			return
 		}
 		f.asked.Add(1)
-		respond(w, map[string]string{"access_token": "x", "token_type": "Bearer", "id_token": r.FormValue("code")})
+		respond(w, map[string]string{"access_token": "x", "scope": "openid email https://www.googleapis.com/auth/meetings.space.created", "token_type": "Bearer", "id_token": r.FormValue("code")})
 	})
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(f.Close)

@@ -71,6 +71,7 @@
     office: String(office),
     report: (status) => void call('report', status),
     notify: (message) => void call('notify', message),
+    openMeet: (name) => call('openMeet', name),
     startCall: () => call('startCall'),
     callEnded: () => void call('callEnded'),
     signInWithGoogle: (ask) => call('signInWithGoogle', ask),

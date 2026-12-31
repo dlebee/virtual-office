@@ -186,7 +186,11 @@ func nonceFor(challenge, address, value string) string {
 }
 
 // Identify asks Google who it is. Every challenge gets one try, so nobody can make us ask again and again.
-func (g *googleAuth) Identify(ctx context.Context, login Login) (who Account, err error) {
+func (g *googleAuth) Identify(ctx context.Context, login Login) (Account, error) {
+	return g.identify(ctx, login, nil)
+}
+
+func (g *googleAuth) identify(ctx context.Context, login Login, access *oauth2.TokenSource) (who Account, err error) {
 	if !validProof.MatchString(login.Value) || !validRedirect.MatchString(login.Redirect) || login.Code == "" || !g.take(login.Challenge) {
 		return who, errGoogleAgain
 	}
@@ -242,6 +246,12 @@ func (g *googleAuth) Identify(ctx context.Context, login Login) (who Account, er
 			of = who.Domain
 		}
 		return who, fmt.Errorf("%s (Google says: of %s) is not on the list of this office", who.Email, of)
+	}
+	if access != nil {
+		scope, _ := given.Extra("scope").(string)
+		if slices.Contains(strings.Fields(scope), "https://www.googleapis.com/auth/meetings.space.created") {
+			*access = app.TokenSource(webContext(context.Background()), given)
+		}
 	}
 	return who, nil
 }

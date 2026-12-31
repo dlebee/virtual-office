@@ -1,6 +1,9 @@
 # The whole office. Restart to apply changes. Everything else lives in memory.
 company: Our office
 
+# First is the default. Use [meet] for Google Workspace alone, or [meet, livekit] to allow switching.
+call_providers: [livekit]
+
 # Meeting spots in the open, for everyone. The number is how many people fit, 2 to 8.
 hallway_spots: [2, 2, 2, 2]
 

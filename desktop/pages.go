@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -97,7 +98,8 @@ type site struct {
 	*offices
 	coming     map[*office]*page // the nil office is the rail
 	notify     func(o *office, title, body, channel string)
-	google     func(ctx context.Context, client, nonce string) (google.Answer, error)
+	openMeet   func(string) error
+	google     func(ctx context.Context, client, nonce string, meet bool) (google.Answer, error)
 	stopGoogle context.CancelFunc // of the last one that asked
 	railPage   http.Handler
 	clientPage http.Handler
@@ -272,6 +274,8 @@ func (s *site) browserCall(what string, body []byte) (done bool, err error) {
 	return true, err
 }
 
+var meetName = regexp.MustCompile(`^[a-z]{3}-[a-z]{4}-[a-z]{3}$`)
+
 func (s *site) officeCall(ctx context.Context, o *office, what string, body []byte) (any, error) {
 	if inBrowser && what == "showNumber" { // the keys go to the page that has the focus
 		_, err := s.browserCall(what, body)
@@ -306,12 +310,21 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 			return nil, err
 		}
 		s.notify(o, message.Title, message.Body, message.Channel)
+	case "openMeet":
+		var name string
+		if json.Unmarshal(body, &name) != nil || !meetName.MatchString(name) {
+			return nil, errors.New("invalid Meet code")
+		}
+		return nil, s.openMeet("https://meet.google.com/" + name)
 	case "signInWithGoogle":
-		var ask struct{ Client, Nonce string }
+		var ask struct {
+			Client, Nonce string
+			Meet          bool
+		}
 		if err := json.Unmarshal(body, &ask); err != nil {
 			return nil, err
 		}
-		return s.signInWithGoogle(o, ask.Client, ask.Nonce)
+		return s.signInWithGoogle(o, ask.Client, ask.Nonce, ask.Meet)
 	default:
 		return nil, errors.New("no such call: " + what)
 	}
@@ -319,7 +332,7 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 }
 
 // signInWithGoogle waits for the person in the browser. It stops when anybody asks again, or when the page goes away.
-func (s *site) signInWithGoogle(o *office, client, nonce string) (google.Answer, error) {
+func (s *site) signInWithGoogle(o *office, client, nonce string, meet bool) (google.Answer, error) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	s.mu.Lock()
@@ -330,5 +343,5 @@ func (s *site) signInWithGoogle(o *office, client, nonce string) (google.Answer,
 	page := o.page
 	s.mu.Unlock()
 	defer context.AfterFunc(page.ctx, stop)()
-	return s.google(ctx, client, nonce)
+	return s.google(ctx, client, nonce, meet)
 }

@@ -10,7 +10,7 @@ import { profile, saveProfile } from './door'
 import { Face, LookPicker } from './face'
 import { GuestList } from './guests'
 import { Card, MeetingGrid } from './meeting'
-import { addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, me, microphone, notice, myself, openShared, removeSpot, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
+import { offer, joinLiveKit, switchProvider, openMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, me, microphone, notice, myself, openShared, removeSpot, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
 import { areaName, fromOffset, layOut, type Plan, sizeName, spotName, standing } from './plan'
 import { JUMP, keys, watchReactions } from './reactions'
 import { Scene, type Sign } from './scene'
@@ -137,6 +137,10 @@ export function OfficeView({ session }: { session: Session }) {
   const meeting = ghostNow || spotNow
   const inMeeting = now?.people.filter((p) => (now.ghost ? now.ghost.members.includes(p.id) : p.spot === spotNow)) ?? []
   const [onMap, setOnMap] = useState(false)
+  const current = meeting && offer.value?.place === meeting ? offer.value : undefined
+  const usingMeet = current?.provider === 'meet'
+  const meetCode = current?.meet
+  const waiting = current && !current.room
   const inGrid = meeting !== '' && !onMap
 
   useEffect(() => {
@@ -316,11 +320,27 @@ export function OfficeView({ session }: { session: Session }) {
           {popup === 'guests' && <GuestList session={session} close={close} />}
           {(notice.value || !mine) && <p class="notice" role="status">{notice.value || 'Walking in…'}</p>}
           {mine && <p class="where">
-            {ghostNow ? `👻 Ghost meeting. Only the people in it know. ${tracks.every((t) => t.isEncrypted) ? '🔒' : '⚠️ Something here is not encrypted.'}` : mine.spot ? `${spotAt(mine.spot)}. ${tracks.every((t) => t.isEncrypted) ? '🔒 Only people at this spot see and hear you.' : '⚠️ Something here is not encrypted.'}`
+            {current?.provider && <strong class="call-provider" data-provider={current.provider} aria-live="polite">
+              {usingMeet ? 'Google Meet' : 'LiveKit'}
+            </strong>}
+            {waiting ? <>{ghostNow ? '👻 Ghost meeting' : spotAt(meeting)}. {meetCode
+              ? `${meetCode} · Leave the call in Meet.`
+              : usingMeet ? current.starting ? 'Starting Google Meet…' : session.you.guest ? 'Waiting for someone with Meet access to arrive.' : session.you.email ? 'Meet access needed. Sign in again and allow Google Meet.' : 'Automatic Meet calls require an office with Google sign-in.'
+              : 'Leave any open Meet call before joining LiveKit.'}</>
+              : ghostNow ? `👻 Ghost meeting. Only the people in it know. ${tracks.every((t) => t.isEncrypted) ? '🔒' : '⚠️ Something here is not encrypted.'}` : mine.spot ? `${spotAt(mine.spot)}. ${tracks.every((t) => t.isEncrypted) ? '🔒 Only people at this spot see and hear you.' : '⚠️ Something here is not encrypted.'}`
               : `${areaName(config, mine.area)}. Your camera and microphone are off until you join a meeting spot.`}
           </p>}
           {mine && <nav>
-            {meeting ? <>
+            {current && (config.callProviders?.length ?? 0) > 1 && !session.you.guest &&
+              <select aria-label="Call provider for everyone here" title="Switch the call for everyone at this spot" value={usingMeet ? 'meet' : 'livekit'}
+                onChange={(e) => switchProvider(meeting, e.currentTarget.value === 'meet' ? 'meet' : 'livekit')}>
+                <option value="meet">Google Meet</option>
+                <option value="livekit">LiveKit</option>
+              </select>}
+            {meetCode ? <button class="gold" onClick={() => void openMeet(meetCode)}>Join Google Meet ↗</button>
+              : usingMeet ? null
+              : waiting ? <button class="gold" onClick={() => joinLiveKit(meeting)}>Join LiveKit</button>
+              : meeting ? <>
               <span class="pair">
                 <IconButton label={microphone.value ? 'Mute' : 'Unmute'} icon={microphone.value ? Mic : MicOff} off={!microphone.value} onClick={() => void toggle(microphone)} />
                 <IconButton small label="Choose microphone" icon={ChevronUp} onClick={open('audioinput')} />
@@ -333,7 +353,7 @@ export function OfficeView({ session }: { session: Session }) {
               <IconButton label="Choose microphone" icon={Mic} onClick={open('audioinput')} />
               <IconButton label="Choose camera" icon={VideoIcon} onClick={open('videoinput')} />
             </>}
-            <IconButton label="Sound" icon={Volume2} onClick={open('audiooutput')} />
+            {!waiting && <IconButton label="Sound" icon={Volume2} onClick={open('audiooutput')} />}
             {ghostNow && <button class="gold" onClick={leaveGhost}><Undo2 size={18} /> Leave the ghost meeting</button>}
             {following && <button class="gold" onClick={() => setFollowing('')}>Stop following {nameOf(following)}</button>}
             {away && !ghostNow && <button class="gold" onClick={goBack}><Undo2 size={18} /> {mine.desk ? 'Back to my desk' : 'Leave the meeting'}</button>}

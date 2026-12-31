@@ -32,6 +32,7 @@ export type Shell = {
    * reload the other page. Handle one request at a time. From the answer until `callEnded`, this office is in a call.
    */
   startCall(): Promise<string[]>
+  openMeet?(code: string): Promise<void>
   /** The microphone and the camera are off. May come more than once. */
   callEnded(): void
   /**
@@ -39,7 +40,7 @@ export type Shell = {
    * The office gets the ID token for what comes back, with this nonce in it.
    * Rejects with something that people can read. A new call ends the one before.
    */
-  signInWithGoogle?(ask: { nonce: string; client: string }): Promise<{ code: string; verifier: string; redirect: string }>
+  signInWithGoogle?(ask: { nonce: string; client: string; meet?: boolean }): Promise<{ code: string; verifier: string; redirect: string }>
 
   // And these take a function, once, which the shell calls:
 

@@ -9,7 +9,7 @@ import { reacted } from './reactions'
 import { Link, type Who } from './link'
 import { watchPresence } from './presence'
 import type { Session } from './server'
-import type { Offset, Person, State } from './types'
+import type { CallInfo, Offset, Person, State } from './types'
 
 // What is going on in the office we are in, and what we can do there.
 
@@ -26,6 +26,23 @@ export type Ask = { kind: 'invite' | 'ask' | 'propose'; from: string; spot: stri
 export const asks = signal<Ask[]>([])
 export const answered = (ask: Ask) => { asks.value = asks.value.filter((a) => a !== ask) }
 const asked = (ask: Ask) => { asks.value = [...asks.value.filter((a) => JSON.stringify(a) !== JSON.stringify(ask)), ask].slice(-3) }
+export const offer = signal<CallInfo>()
+export const switchProvider = (place: string, provider: 'livekit' | 'meet') => send({ type: 'provider', place, provider })
+export const joinLiveKit = (place: string) => send({ type: 'join-livekit', place })
+
+export async function openMeet(code: string) {
+  if (!/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(code)) {
+    notice.value = 'Invalid Google Meet code.'
+    return
+  }
+  try {
+    if (desktop.openMeet) await desktop.openMeet(code)
+    else window.open('https://meet.google.com/' + code, '_blank', 'noopener,noreferrer')
+  } catch {
+    notice.value = 'Could not open Google Meet. Join with code ' + code
+  }
+}
+
 export const microphone = signal(true)
 export const camera = signal(true)
 /** Goes up when something in the call changed. */
@@ -93,7 +110,10 @@ export function enter(into: Session, who: Who) {
       state.value = next
       if (notice.value.startsWith('Connection lost')) notice.value = ''
     },
-    call: (info) => call.go(info),
+    call: (info) => {
+      offer.value = info
+      void call.go(info)
+    },
     walk: (id, area, at, running) => {
       // Not a new state: this comes ten times a second, and only a robot moves.
       const person = state.value?.people.find((p) => p.id === id)
@@ -124,6 +144,7 @@ export function leave() {
   away = false
   link?.close()
   link = undefined
+  offer.value = undefined
   call.end()
   chat.closeAll()
   asks.value = []

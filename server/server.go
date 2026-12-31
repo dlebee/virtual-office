@@ -43,25 +43,32 @@ type Server struct {
 	proxies []netip.Prefix            // in front of us
 	hangUp  func(room, person string) // takes somebody out of a call
 
-	mu       sync.Mutex
-	building *Building
-	links    map[string]*link
+	mu           sync.Mutex
+	building     *Building
+	links        map[string]*link
+	meetings     map[string]*meeting
+	meetSessions map[string]meetSession
+	meetAPI      string // test endpoint
 }
 
 // link is one browser's connection.
 type link struct {
-	channels map[string]bool // the chats they have
-	chatting *rate.Limiter
-	reacting *rate.Limiter
-	person   *Person
-	out      chan []byte
-	room     string
-	close    func(websocket.StatusCode, string)
+	channels    map[string]bool // the chats they have
+	chatting    *rate.Limiter
+	reacting    *rate.Limiter
+	person      *Person
+	out         chan []byte
+	room        string // admitted to LiveKit
+	meetSession string
+	email       string      // verified by Google
+	offer       callMessage // current choice before joining
+	close       func(websocket.StatusCode, string)
 }
 
 type request struct {
-	Type  string `json:"type"`
-	Place string `json:"place"`
+	Type     string `json:"type"`
+	Provider string `json:"provider"`
+	Place    string `json:"place"`
 
 	// hello
 	Token    string `json:"token"` // the access token
@@ -102,6 +109,11 @@ type stateMessage struct {
 }
 
 type callMessage struct {
+	Place    string `json:"place"`
+	Provider string `json:"provider,omitempty"`
+	Meet     string `json:"meet,omitempty"`
+	Starting bool   `json:"starting,omitempty"`
+
 	Type  string `json:"type"`
 	Room  string `json:"room"`
 	Token string `json:"token"`
@@ -246,6 +258,8 @@ func (s *Server) join(l *link, hello request) error {
 	if old := s.links[id]; old != nil {
 		old.close(closedElsewhere, "opened in another window")
 	}
+	l.meetSession = who.MeetSession
+	l.email = who.Email
 	l.person = s.building.come(person)
 	l.person.Avatar, l.person.Color = hello.Avatar, hello.Color
 	s.building.giveDesk(l.person)
@@ -282,6 +296,19 @@ func (s *Server) handle(l *link, req request) {
 	}
 	var err error
 	switch req.Type {
+	case "provider":
+		if req.Place == "" || req.Place != s.roomOf(l.person) || !slices.Contains(s.config.Providers, req.Provider) || s.building.guests[l.person.User] != nil {
+			err = errors.New("cannot change the call here")
+		} else if s.meetings[req.Place].provider != req.Provider {
+			s.meetings[req.Place] = &meeting{provider: req.Provider}
+		}
+	case "join-livekit":
+		if req.Place == "" || req.Place != l.offer.Place || l.offer.Provider != "livekit" {
+			err = errors.New("that call is no longer available")
+		} else {
+			s.admitCall(l)
+			return
+		}
 	case "desk":
 		err = s.building.takeDesk(l.person, req.Place)
 	case "spot":
@@ -452,6 +479,11 @@ func (s *Server) tidy(ctx context.Context) {
 			s.mu.Unlock()
 			continue
 		}
+		for id, session := range s.meetSessions {
+			if time.Now().After(session.until) {
+				delete(s.meetSessions, id)
+			}
+		}
 		before := len(s.building.extra)
 		s.building.closeEmpty()
 		if len(s.building.extra) != before {
@@ -467,23 +499,73 @@ func (s *Server) tidy(ctx context.Context) {
 // update tells everybody who is where, and lets people into the call of the place they are at now.
 func (s *Server) update() {
 	people, shared, extra := s.building.snapshot()
+	// Keep the choice until the last occupant leaves, even during a ghost meeting.
+	active := map[string]*meeting{}
+	for _, l := range s.links {
+		for _, id := range []string{l.person.Spot, s.roomOf(l.person)} {
+			if id == "" {
+				continue
+			}
+			if _, ok := active[id]; ok {
+				continue
+			}
+			m, ok := s.meetings[id]
+			if !ok {
+				m = &meeting{provider: s.config.Providers[0]}
+			}
+			active[id] = m
+		}
+	}
+	s.meetings = active
+	// Reserve the spot once before broadcasting to everyone, even for simultaneous arrivals.
+	for _, l := range s.links {
+		place := s.roomOf(l.person)
+		m := active[place]
+		if m == nil || m.provider != "meet" || m.starting || m.code != "" {
+			continue
+		}
+		session := s.meetSessions[l.meetSession]
+		if session.source != nil && time.Now().Before(session.until) && !m.failed[l.meetSession] {
+			m.starting = true
+			go s.createMeet(l, place, m, session.source)
+		}
+	}
 	for _, l := range s.links {
 		s.send(l, stateMessage{"state", people, s.building.desks, shared, extra, s.building.ghosts.of[l.person.ID]})
 		s.updateChats(l)
-		if room := s.roomOf(l.person); room != l.room { // only meetings have a call
-			l.room = room
-			call := callMessage{Type: "call", Room: room}
-			if room != "" {
-				token, err := s.token(l.person.ID, room)
-				if err != nil {
-					slog.Error("no token", "error", err)
-					continue
-				}
-				call.Token = token
+		place := s.roomOf(l.person)
+		offer := callMessage{Place: place}
+		if m := active[place]; m != nil {
+			offer.Provider, offer.Meet, offer.Starting = m.provider, m.code, m.starting
+			if m.space != "" && l.email != "" && !m.invited[l.email] {
+				m.invited[l.email] = true
+				go s.inviteMeet(place, m, l)
 			}
-			s.send(l, call)
+		}
+		if offer == l.offer {
+			continue
+		}
+		l.offer = offer
+		l.room = ""
+		if offer.Provider == "livekit" && len(s.config.Providers) == 1 {
+			s.admitCall(l)
+		} else {
+			offer.Type = "call"
+			s.send(l, offer)
 		}
 	}
+}
+
+// In mixed offices a provider switch must never turn on someone else's devices.
+func (s *Server) admitCall(l *link) {
+	room := l.offer.Place
+	token, err := s.token(l.person.ID, room)
+	if err != nil {
+		s.send(l, errorMessage{"error", "cannot start the call"})
+		return
+	}
+	l.room = room
+	s.send(l, callMessage{Type: "call", Provider: "livekit", Place: room, Room: room, Token: token})
 }
 
 func (s *Server) roomOf(person *Person) string {

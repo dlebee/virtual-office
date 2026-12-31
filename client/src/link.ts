@@ -4,6 +4,8 @@ import type { CallInfo, Offset, State } from './types'
 export type SealedMessage = { from: string; name: string; at: number; body: string }
 
 type Request =
+  | { type: 'provider'; place: string; provider: 'livekit' | 'meet' }
+  | { type: 'join-livekit'; place: string }
   | { type: 'desk' | 'spot'; place: string }
   | { type: 'back' | 'hallway' | 'open-shared' }
   | { type: 'add-spot'; area: string; name: string; size: number; minutes: number }
