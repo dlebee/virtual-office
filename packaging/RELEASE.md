@@ -8,8 +8,8 @@ The tag must be on `main`. `.github/workflows/release.yml` then tests, builds, s
 
 - macOS: one DMG for Apple and Intel Macs. It and the app inside are signed and notarized. macOS 14 or later.
 - Windows: an MSI for x64 and one for arm64, signed. If WebView2 is missing, the installer gets it from Microsoft.
-- Linux: off for now, because WebKit in Ubuntu and Debian has no calls. With `LINUX_APP` on: a `.deb` for amd64 and one
-  for arm64, not signed, for Ubuntu 24.04 or later and Debian 13 or later.
+- Linux: a `.deb` for amd64 and one for arm64, not signed. Ubuntu 22.04 or later, Debian 12 or later. The window is
+  one of an installed Chrome or Chromium.
 - The server for Linux amd64, and `SHA256SUMS.txt` for all files.
 
 A tag like `v0.2.0-rc.1` makes a pre-release. That one is built even when the signing below isn't set up, so start with
@@ -41,7 +41,7 @@ the tag `v*`.
 | Variable | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | the Entra app that may sign |
 | Variable | `AZURE_TRUSTED_SIGNING_ENDPOINT`, `AZURE_TRUSTED_SIGNING_ACCOUNT`, `AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE` | where it signs |
 | Repository secret, optional | `GOOGLE_CLIENT_SECRET` | of the Google "Desktop app" client; the Linux job needs it too, so not in the environment |
-| Variable, optional | `LINUX_APP` | `on` adds the Linux app. Must be a repository variable |
+| Variable, optional | `LINUX_APP` | `off` leaves the Linux app out. Must be a repository variable |
 
 These are the names k8s-buddy uses, and the same values work. `packaging/macos/set-signing-secrets.sh <file.p12>` stores
 the four secrets and `MACOS_SIGNING_IDENTITY`. The others you can see in k8s-buddy's settings.

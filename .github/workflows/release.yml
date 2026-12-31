@@ -69,9 +69,10 @@ jobs:
       # Here and not in the jobs that sign, so that no npm package runs next to a signing key.
       - name: Check and build the client
         run: packaging/build-client.sh "$VERSION"
-      - name: Check that the Windows app compiles
+      - name: Test the app, check that it compiles for Windows
         run: |
           cd "$APP_DIR"
+          go vet -tags production . && go test ./...
           for arch in amd64 arm64; do GOOS=windows GOARCH=$arch CGO_ENABLED=0 go vet -tags production .; done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -321,12 +322,10 @@ jobs:
 
   linux:
     name: Linux app (${{ matrix.arch }})
-    # Off until the repository variable LINUX_APP is on: WebKitGTK in Ubuntu and Debian comes without WebRTC, so the
-    # app would have no calls there. If this job fails, the release comes without the Linux app.
-    if: vars.LINUX_APP == 'on'
-    # The oldest Ubuntu whose GTK is new enough for Wails. The package also runs on later ones and on Debian 13.
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40 # publishing waits for this job
+    # Set the repository variable LINUX_APP to off to leave it out. If it fails, the release comes without it.
+    if: vars.LINUX_APP != 'off'
+    runs-on: ${{ matrix.runner }} # each package is tried on its own kind of processor
+    timeout-minutes: 30 # publishing waits for this job
     needs: [version, test]
     strategy:
       fail-fast: false
@@ -344,25 +343,20 @@ jobs:
       - *go
       - *client
       - name: Install what the build needs
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends gcc pkg-config libgtk-4-dev libwebkitgtk-6.0-dev dpkg-dev desktop-file-utils
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends desktop-file-utils
       - name: Build the package
         env:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-        run: packaging/linux/build-deb.sh "$VERSION" dist
-      # In containers nothing is installed yet, so a missing dependency shows.
+        run: packaging/linux/build-deb.sh "$VERSION" dist "$ARCH"
+      # Debian brings Chromium. In Ubuntu's containers there is no browser, and the app has to say so.
       - name: Install and start it on clean systems
         run: |
-          for image in ubuntu:24.04 ubuntu:26.04 debian:13; do
-            docker run --rm --privileged -v "$PWD:/office:ro" "$image" \
+          for image in debian:12 debian:13 ubuntu:22.04 ubuntu:24.04 ubuntu:26.04; do
+            docker run --rm --shm-size=1g -v "$PWD:/office:ro" "$image" \
               /office/packaging/linux/test-deb.sh "/office/dist/$APP_FILE-$VERSION-linux-$ARCH.deb"
           done
-      # Containers don't have Ubuntu's rule against sandboxes. This computer has.
-      - name: Install and start it on this computer
-        run: |
-          [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1 ] || echo "::warning::this computer allows every sandbox, so the AppArmor profile was not tested"
-          sudo packaging/linux/test-deb.sh "dist/$APP_FILE-$VERSION-linux-$ARCH.deb"
+      - name: Install and start it on this computer, with its own browser
+        run: sudo packaging/linux/test-deb.sh "dist/$APP_FILE-$VERSION-linux-$ARCH.deb"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: 'release-linux-${{ matrix.arch }}', path: dist/*, if-no-files-found: error}
 
