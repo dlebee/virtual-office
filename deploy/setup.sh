@@ -1,11 +1,12 @@
 #!/bin/sh
-# Runs in the VM, as root, as often as you like: installs what the office needs. deploy.sh brings the office itself.
+# Runs in the VM, as root, as often as you like: installs what the office needs. deploy.sh brings the office itself, and
+# livekit.sh the servers for the calls. FRONT is who has the certificate: ingress, the cluster's own, or caddy, in the VM.
 set -eu
-IP=$1
-NAME=$2
+NAME=$1
+FRONT=$2
 CADDY=2.11.9
-LIVEKIT=1.14.1
 
+[ "$FRONT" = ingress ] || { # the demo office, until its name points to the ingress as well
 fetch() { # url, file, checksum file, checksum program
   curl -fsSL -o "$2" "$1/$2" && curl -fsSL -o sums "$1/$3" && grep " $2\$" sums | "$4" -c -
 }
@@ -14,23 +15,8 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT; cd "$work"
   fetch "https://github.com/caddyserver/caddy/releases/download/v$CADDY" "caddy_${CADDY}_linux_amd64.tar.gz" "caddy_${CADDY}_checksums.txt" sha512sum
   tar xzf caddy_*.tar.gz caddy && install caddy /usr/local/bin/caddy
 }
-livekit-server --version 2>/dev/null | grep -q "$LIVEKIT" || {
-  fetch "https://github.com/livekit/livekit/releases/download/v$LIVEKIT" "livekit_${LIVEKIT}_linux_amd64.tar.gz" checksums.txt sha256sum
-  tar xzf livekit_*.tar.gz livekit-server && install livekit-server /usr/local/bin/livekit-server
-}
-
-id office >/dev/null 2>&1 || useradd --system --home-dir /srv/office --shell /usr/sbin/nologin office
 id caddy >/dev/null 2>&1 || useradd --system --create-home --home-dir /var/lib/caddy --shell /usr/sbin/nologin caddy
-install -d -o office -g office -m 750 /srv/office
 install -d -m 755 /etc/caddy
-[ -e /srv/office/.env ] || install -o office -g office -m 600 /dev/stdin /srv/office/.env <<EOF
-OFFICE_STORE=file
-OFFICE_STORE_FILE=/srv/office/office-state.json
-OFFICE_ADDR=127.0.0.1:8090
-OFFICE_MEDIA_IP=$IP
-OFFICE_TOKEN_KEY=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n")
-EOF
-
 cat > /etc/caddy/Caddyfile <<EOF
 {
 	servers { # who is asking, through Cloudflare (cloudflare.com/ips) and nobody else
@@ -59,6 +45,19 @@ Restart=always
 [Install]
 WantedBy=multi-user.target
 EOF
+systemctl daemon-reload
+systemctl enable --quiet caddy
+systemctl restart caddy
+}
+
+id office >/dev/null 2>&1 || useradd --system --home-dir /srv/office --shell /usr/sbin/nologin office
+install -d -o office -g office -m 750 /srv/office
+[ -e /srv/office/.env ] || install -o office -g office -m 600 /dev/stdin /srv/office/.env <<EOF
+OFFICE_STORE=file
+OFFICE_STORE_FILE=/srv/office/office-state.json
+OFFICE_TOKEN_KEY=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n")
+EOF
+
 cat > /etc/systemd/system/office.service <<'EOF'
 [Unit]
 After=network-online.target
@@ -69,6 +68,7 @@ WorkingDirectory=/srv/office
 ExecStart=/srv/office/office
 Restart=always
 RestartSec=2
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadWritePaths=/srv/office
@@ -78,5 +78,9 @@ PrivateTmp=true
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-systemctl enable --quiet caddy office
-systemctl restart caddy
+systemctl enable --quiet office
+[ "$FRONT" != ingress ] || ! [ -e /etc/systemd/system/caddy.service ] || { # it was there before
+  systemctl disable --quiet --now caddy
+  rm -f /etc/systemd/system/caddy.service /usr/local/bin/caddy
+  systemctl daemon-reload
+}

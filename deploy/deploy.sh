@@ -10,6 +10,10 @@ office=${1:?which office: demo or gluwa}
 kvo() { command kvo "$@" --context "$CONTEXT"; }
 vm() { command kvo exec silo office -n office --context "$CONTEXT" -- "$@"; }
 
+# Who may say where people come from: the ingress of the cluster, or Caddy next to the office. Cloudflare is before both.
+address=127.0.0.1:8090 proxies=127.0.0.0/8,::1/128
+[ "$FRONT" != ingress ] || address=:80 proxies=10.64.0.0/16,173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32
+
 build=$(mktemp -d); mkdir "$build/srv"; trap 'rm -rf "$build"' EXIT
 (cd ../server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -X main.version=$(git describe --always --dirty)" -o "$build/srv/office.new" .)
 cp "$office"/*.glb "$build/srv/" 2>/dev/null || true # its 3D models, if it has any
@@ -20,7 +24,7 @@ install -m 600 google.env "$build/srv/google.env" # from google-secret.sh; not i
 if [ "${2:-}" = setup ]; then
   kvo apply -f "$office/silo.yaml"
   until vm true 2>/dev/null; do sleep 2; done
-  vm sh -s "$IP" "$NAME" < setup.sh
+  vm sh -s "$NAME" "$FRONT" < setup.sh
 fi
 COPYFILE_DISABLE=1 tar czf - --no-xattrs -C "$build/srv" . | vm sh -c '
   set -eu
@@ -29,8 +33,8 @@ COPYFILE_DISABLE=1 tar czf - --no-xattrs -C "$build/srv" . | vm sh -c '
   install -m 755 "$new/office.new" /srv/office/office.new && mv /srv/office/office.new /srv/office/office
   install -m 644 "$new/office.yaml" /srv/office/office.yaml
   for model in "$new"/*.glb "$new"/*.png "$new"/*.jpg "$new"/*.webp "$new"/*.svg; do [ ! -e "$model" ] || install -m 644 "$model" /srv/office/; done
-  for setting in OFFICE_ROBOT_SOCKET=/srv/office/robot.sock OFFICE_AUTH=google OFFICE_STORE=file "OFFICE_URL=https://$1"; do
+  for setting in OFFICE_ROBOT_SOCKET=/srv/office/robot.sock OFFICE_AUTH=google OFFICE_STORE=file "OFFICE_URL=https://$1" "OFFICE_ADDR=$2" "OFFICE_TRUSTED_PROXIES=$3"; do
     sed -i "/^${setting%%=*}=/d" /srv/office/.env; echo "$setting" >> /srv/office/.env
   done
   sed -i "/^OFFICE_GOOGLE_/d" /srv/office/.env; cat "$new/google.env" >> /srv/office/.env
-  systemctl restart office; sleep 1; systemctl is-active office caddy || true' sh "$NAME"
+  systemctl restart office; sleep 1; systemctl is-active office' sh "$NAME" "$address" "$proxies"
