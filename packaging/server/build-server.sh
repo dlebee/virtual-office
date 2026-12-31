@@ -6,10 +6,10 @@ set -euo pipefail
 VERSION="${1:?version}"; ARCH="${3:?amd64 or arm64}"
 mkdir -p "${2:?out dir}"; OUT="$(cd "$2" && pwd)"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-LIVEKIT=1.14.1 # the same as in deploy/setup.sh
-case "$ARCH" in # of livekit_*_linux_$ARCH.tar.gz, from checksums.txt of that release
-  amd64) SUM=29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54 ;;
-  arm64) SUM=b1c0e69aee187f43b31bf819abd269458a1d592cea10a6b2e7b839739740d21b ;;
+source "$ROOT/packaging/livekit.env"
+case "$ARCH" in
+  amd64) SUM="$LIVEKIT_SUM_AMD64" ;;
+  arm64) SUM="$LIVEKIT_SUM_ARM64" ;;
   *) echo "no server for $ARCH" >&2; exit 1 ;;
 esac
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT

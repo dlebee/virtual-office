@@ -1,19 +1,25 @@
 # Releases
 
 ```sh
-git tag v0.2.0 && git push origin v0.2.0
+git tag client/0.2.0 && git push origin client/0.2.0     # the apps
+git tag server/0.2.0 && git push origin server/0.2.0     # the server
+git tag livekit/1.14.1 && git push origin livekit/1.14.1
 ```
 
-The tag must be on `main`. `.github/workflows/release.yml` then tests, builds, signs and publishes:
+The tag must be on `main`. `.github/workflows/release.yml` then tests, builds, signs and publishes. Each prefix is its
+own release, so the apps, the server and LiveKit can move at different versions:
 
-- macOS: one DMG for Apple and Intel Macs. It and the app inside are signed and notarized. macOS 14 or later.
-- Windows: an MSI for x64 and one for arm64, signed. If WebView2 is missing, the installer gets it from Microsoft.
-- Linux: a `.deb` for amd64 and one for arm64, not signed. Ubuntu 22.04 or later, Debian 12 or later. The window is
+- `client/*`: macOS, one DMG for Apple and Intel Macs. It and the app inside are signed and notarized. macOS 14 or later.
+  Windows, an MSI for x64 and one for arm64, signed. If WebView2 is missing, the installer gets it from Microsoft.
+  Linux, a `.deb` for amd64 and one for arm64, not signed. Ubuntu 22.04 or later, Debian 12 or later. The window is
   one of an installed Chrome or Chromium.
-- The server for Linux, amd64 and arm64, with LiveKit in it, and `SHA256SUMS.txt` for all files.
+- `server/*`: the server for Linux, amd64 and arm64, with the LiveKit in `packaging/livekit.env`.
+- `livekit/*`: LiveKit for Linux, amd64 and arm64. The version is LiveKit's own, such as `1.14.1`.
 
-A tag like `v0.2.0-rc.1` makes a pre-release. That one is built even when the signing below isn't set up, so start with
-it. A real release without signing stops.
+Every release also has `SHA256SUMS.txt`.
+
+A tag like `client/0.2.0-rc.1` makes a pre-release. An app pre-release is built even when the signing below isn't set up, so
+start with it. A real app release without signing stops.
 
 All names of the app are in `app.env`. The icons are
 `desktop/build/darwin/icons.icns`, `desktop/build/windows/icon.ico` and `packaging/linux/icon.png`.
@@ -22,13 +28,13 @@ All names of the app are in `app.env`. The icons are
 
 **1. Repository.** Set `REPO` in `app.env`. In the repository's settings:
 
-- Rules > Rulesets: a tag ruleset for `v*`, so only you can create, change or delete those tags, and one that protects
-  `main`.
+- Rules > Rulesets: a tag ruleset for `client/*`, `server/*` and `livekit/*`, so only you can create, change or
+  delete those tags, and one that protects `main`.
 - Actions > General: "Require approval for all external contributors", and "Require actions to be pinned to a
   full-length commit SHA".
 
 **2. Environment.** Settings > Environments: make one called `release`. Under "Deployment branches and tags" allow only
-the tag `v*`.
+the tag `client/*`.
 
 | Kind | Name | What it is |
 | --- | --- | --- |
@@ -64,7 +70,7 @@ runner. It works for one hour. With `runner.tgz`, GitHub's runner for macOS, in 
 bash add.sh "$(cat guard.sh)" "<owner>/<repository>" < token
 ```
 
-`guard.sh` refuses every job but the macOS one of a `v*` tag. So don't rename the workflow file or that job, and don't
+`guard.sh` refuses every job but the macOS one of a `client/*` tag. So don't rename the workflow file or that job, and don't
 use the label elsewhere. When either changes, run `add.sh` again.
 
 ## Private repository

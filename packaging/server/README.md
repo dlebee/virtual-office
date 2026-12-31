@@ -13,3 +13,5 @@ Open to the internet: 443 for the app, and for calls 7891 (TCP) and 7892 (UDP), 
 a proxy.
 
 To update, replace `office` and `livekit-server` and restart. If an app is too old or too new for the server, it says so.
+The server is released with a `server/*` tag; LiveKit can also be released on its own with `livekit/*`. See
+`packaging/RELEASE.md`.
