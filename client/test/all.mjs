@@ -1,4 +1,4 @@
-// Runs every test at the same time, each with its own office, and says how they went.
+// Runs the tests, a few at the same time, each with its own office, and says how they went.
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -7,6 +7,7 @@ import { join } from 'node:path'
 
 const TESTS = ['plan', 'meetings', 'walking', 'crowd', 'ghosts', 'actions', 'movement', 'door', 'signin', 'providers', 'boards']
 const PATIENCE = 150_000
+const AT_ONCE = 4 // each draws the office in several browsers: more of them, and they are only late
 
 // One run at a time, or they take each other's ports. Whoever holds this one runs; it is free again however they end.
 const turn = createServer()
@@ -46,7 +47,9 @@ try {
   if (!process.env.OFFICE_PROGRAM) execFileSync('go', ['build', '-o', env.OFFICE_PROGRAM, '.'], { cwd: '../server', stdio: 'inherit' })
   if (!process.env.OFFICE_CLIENT) execFileSync('npx', ['vite', 'build', '--outDir', env.OFFICE_CLIENT, '--logLevel', 'error'], { stdio: 'inherit' })
   const wanted = process.argv.slice(2)
-  const passed = await Promise.all((wanted.length ? wanted : TESTS).map(run))
+  const left = wanted.length ? wanted : [...TESTS]
+  const passed = []
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => { while (left.length) passed.push(await run(left.shift())) }))
   process.exitCode = passed.every(Boolean) ? 0 : 1
 } finally {
   turn.close()

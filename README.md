@@ -31,7 +31,7 @@ System Settings > Privacy & Security. macOS asks for the camera and the micropho
 
 **Meeting spots.** With LiveKit, the camera and the microphone are only on at a meeting spot, for the people at that spot. Nobody
 sees or hears you at a desk or on the way. Every team has a couch in its office to meet on, there are places around the
-fountain in the courtyard, and the common areas have larger ones. People can add more spots while the office is open. Those close when
+fountain in the courtyard that look like open meeting rooms, and the common areas have larger ones. People can add more spots while the office is open. Those close when
 the last person leaves.
 
 **Offices.** Only the team can enter its office. Anybody can open a shared office, up to the number in the

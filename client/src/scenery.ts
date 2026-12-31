@@ -17,11 +17,8 @@ const SHAPES: Record<string, Shape> = {
   plant: { solid: [[0, 0, 0.35]] },
 
   shelf: { solid: [[-0.6, 0, 0.3], [0, 0, 0.3], [0.6, 0, 0.3]] },
-  pouf: { solid: [[0, 0, 0.35]], seats: [[0, 0, 0]] },
   'couch-seat': { solid: [[0, 0, 0.5]] }, 'couch-corner': { solid: [[0, 0, 0.55]] }, 'couch-table': { solid: [[-0.4, 0, 0.42], [0.4, 0, 0.42]] },
-  'round-table': { solid: [[0, 0, 1.15]] }, 'tea-table': { solid: [[0, 0, 0.45]] },
-  lantern: { solid: [[0, 0, 0.3]] }, 'orange-tree': { solid: [[0, 0, 0.6]] },
-  arcade: { solid: [[-2.55, 0, 0.15], [-0.85, 0, 0.15], [0.85, 0, 0.15], [2.55, 0, 0.15]] },
+  'round-table': { solid: [[0, 0, 1.15]] },
   fountain: { solid: [[0, 0, 2.8]], seats: Array.from({ length: 8 }, (_, i) => [Math.sin(i * half * 0.5) * 2.36, Math.cos(i * half * 0.5) * 2.36, i * half * 0.5]) },
 }
 
@@ -90,13 +87,13 @@ export function fill(ground: Rect, busy: Rect[], paths: Path[]): Prop[] {
   const between = (low: number, high: number) => low + roll() * (high - low)
   const any = <T>(from: T[], power = 1) => from[Math.floor(roll() ** power * from.length)]
   const props: Prop[] = []
-  for (let i = 0; i < ground.w * ground.d * 0.35; i++) {
+  for (let i = 0; i < ground.w * ground.d * 0.2; i++) {
     const [x, z] = [ground.x + between(-0.5, 0.5) * ground.w, ground.z + between(-0.5, 0.5) * ground.d]
     let room = Math.min(ground.w / 2 - Math.abs(x - ground.x), ground.d / 2 - Math.abs(z - ground.z))
     const free = <T>(list: T[], far: (o: T) => number) => { for (const o of list) if ((room = Math.min(room, far(o))) <= 0.75) return false; return true }
     if (!free(busy, (b) => toRect(b, x, z)) || !free(paths, (p) => toPath(p, x, z)) || !free(props, (o) => Math.hypot(o.x - x, o.z - z) - (o.kind === 'meadow' ? 1.1 : o.kind === 'bush' ? 0.9 : 1.3))) continue
-    if (room > 1.25 && roll() < 0.6) props.push(put(roll() < 0.7 ? 'tree' : 'birch', x, z, between(0, 6), any(LEAVES, 1.6), between(0.85, 1.1)))
-    else if (room > 0.95 && roll() < 0.5) props.push(put('bush', x, z, between(0, 6), any([...LEAVES.slice(0, 4), ...BLOSSOMS], 1.4), between(0.75, 1)))
+    if (room > 1.25 && roll() < 0.2) props.push(put(roll() < 0.7 ? 'tree' : 'birch', x, z, between(0, 6), any(LEAVES, 1.6), between(0.85, 1.1)))
+    else if (room > 0.95 && roll() < 0.3) props.push(put('bush', x, z, between(0, 6), any([...LEAVES.slice(0, 4), ...BLOSSOMS], 1.4), between(0.75, 1)))
     else if (room > 0.75) props.push(put('meadow', x, z, between(0, 6), any(BLOSSOMS), between(0.4, 0.55)))
   }
   return props

@@ -32,6 +32,17 @@ await finish(async () => {
   await signIn(page)
   await enter(page, 'Ana')
   const click = name => page.getByRole('button', { name, exact: true }).click()
+  // The board of the office is there without doing anything, stays away when somebody turned it off, and can come back.
+  await page.waitForFunction(() => window.office.scene.boards.size === 1)
+  await click('Extensions')
+  await page.getByText(/Office · Pocket Gecko/).click()
+  await page.getByText('DEX · No pool').waitFor()
+  await click('Disable')
+  await page.getByText(/Review office board/).waitFor()
+  assert.match(await page.evaluate(() => JSON.stringify(localStorage)), /\.off/)
+  await page.reload(); await enter(page, 'Ana')
+  await page.waitForTimeout(500); assert.equal(await page.evaluate(() => window.office.scene.boards.size), 0)
+  calls.length = 0
   await click('Extensions')
   await page.getByText(/Review office board/).click()
   await page.getByText('Approve and enable').waitFor()

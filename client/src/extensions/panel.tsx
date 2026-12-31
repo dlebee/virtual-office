@@ -151,6 +151,20 @@ export function Extensions({ scene, office, shared, selected, open }: Props) {
   const [busy, setBusy] = useState(false)
   const [controller] = useState(() => new AbortController())
   useEffect(() => () => controller.abort(), [controller])
+  // The board that comes with the app is no code of others, so it is simply there when the office has one. Who does not
+  // want it can turn it off, and that stays.
+  useEffect(() => {
+    const off: string[] = JSON.parse(localStorage.getItem(key + '.off') ?? '[]')
+    const wanted = shared.filter((c) => c.source === example && !off.includes(sharedId(c)) && !boards.some((b) => b.id === sharedId(c)))
+    if (!wanted.length) return
+    review(example, controller.signal).then((pkg) => {
+      setBoards((now) => [...now, ...wanted.filter((c) => !now.some((b) => b.id === sharedId(c))).map((c) => ({ ...c, id: sharedId(c), pkg, shared: true }))])
+    }, (e) => { if (!controller.signal.aborted) console.warn('The board of this office does not work:', e) })
+  }, [])
+  function turnOff(board: Board) {
+    if (board.shared) localStorage.setItem(key + '.off', JSON.stringify(shared.map(sharedId).filter((id) => id === board.id || !boards.some((b) => b.id === id))))
+    change(boards.filter((b) => b !== board), 'list')
+  }
   function change(next: Board[], id: string) {
     try {
       localStorage.setItem(key, JSON.stringify(next))
@@ -181,7 +195,11 @@ export function Extensions({ scene, office, shared, selected, open }: Props) {
   function approve() {
     if (!candidate) return
     const { pkg, config } = candidate
-    if (config) return save({ ...config, id: sharedId(config), pkg, shared: true })
+    if (config) {
+      const off: string[] = JSON.parse(localStorage.getItem(key + '.off') ?? '[]')
+      localStorage.setItem(key + '.off', JSON.stringify(off.filter((id) => id !== sharedId(config))))
+      return save({ ...config, id: sharedId(config), pkg, shared: true })
+    }
     setMoving({ id: crypto.randomUUID(), source: pkg.source, pkg, x: 0, z: 0, tokens: [] })
     setCandidate(undefined)
   }
@@ -212,7 +230,7 @@ export function Extensions({ scene, office, shared, selected, open }: Props) {
           <small>Reviewing a GitHub board downloads office.json and plugin.wasm from raw.githubusercontent.com.</small>
         </>)}
       {(draft ? [...boards, draft] : boards).map(board => <Active placing={moving?.id === board.id} draft={board === draft} key={board.id} board={board} scene={scene} visible={!moving && selected === board.id} save={save}
-        move={() => setMoving(board)} remove={() => change(boards.filter(b => b !== board), 'list')} />)}
+        move={() => setMoving(board)} remove={() => turnOff(board)} />)}
     </aside>
   </div>
 }

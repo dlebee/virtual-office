@@ -93,7 +93,7 @@ await finish(async () => {
   const [DOWN, UP] = [0.68, 0.95]
   const watch = (page) => page.evaluate((desk) => {
     const { desks } = window.office.scene
-    window.heights = []
+    window.heights = [desks.topOf(desk)]
     delete desks.frame
     const { frame } = desks
     desks.frame = function (delta) { frame.call(this, delta); window.heights.push(this.topOf(desk)) }

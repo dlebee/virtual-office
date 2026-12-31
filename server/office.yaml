@@ -6,8 +6,8 @@ call_providers: [livekit]
 
 # The map follows from this file: how large it is, the courtyard, and where everything goes.
 
-# Meeting places in the courtyard, around the fountain, for everyone. One number for each: how many people fit, 2 to 12.
-# As many as you like, but 4 to 8 look best. The courtyard grows with them.
+# Open meeting rooms in the courtyard, around the fountain, for everyone. One number for each: how many people fit, 2 to 12.
+# As many as you like, but 4 or 8 look best. The courtyard grows with them.
 hallway_spots: [2, 4, 2, 4, 2]
 
 # Large places to meet, for everyone. As many as you like, also none. Each number is a meeting place: stools around a table,

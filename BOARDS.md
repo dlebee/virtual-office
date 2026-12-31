@@ -13,7 +13,7 @@ boards:
   - { source: pocket-gecko, place: square-nw, tokens: [spacecoin-2, creditcoin-2] }
 ```
 
-The server advertises up to four boards. Each person chooses **Review office board** and approves or skips it.
+The server advertises up to four boards. Pocket Gecko, which comes with the app, is there at once; people can disable it. Boards from GitHub run code of others, so each person chooses **Review office board** and approves or skips it.
 They can disable it locally. The source, location and one to four item IDs come from the office.
 Changing any of those creates a new approval. Use a new tag or commit for each update.
 Keep secrets out of this configuration. Everyone in the office receives it.

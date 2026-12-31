@@ -4,7 +4,7 @@ import { Centerpiece, type CenterpieceConfig } from './centerpiece'
 import { type Area, areaAt, fromOffset, isFree, openNear, type Plan, type Point, route, seatAt, seatNear, spotAt, toOffset } from './plan'
 import { bodyOf } from './avatars'
 import { Desks } from './desks'
-import { furnish, plaza, type Placed, ribbon, slab, tiled, together } from './furniture'
+import { disc, furnish, type Placed, ribbon, slab, together } from './furniture'
 import type { Rect } from './scenery'
 import { areaOf, type Offset } from './types'
 
@@ -108,7 +108,7 @@ export class Scene {
   private building = new THREE.Group()
   private signs = new THREE.Group()
   private targets: THREE.Object3D[] = []
-  private plan: Plan = { boards: [], areas: [], desks: [], spots: [], props: [], solid: [], seats: [], paths: [], court: { w: 0, d: 0, walks: [], alcoves: [], beds: [] } }
+  private plan: Plan = { boards: [], areas: [], desks: [], spots: [], props: [], solid: [], seats: [], paths: [], court: { w: 0, d: 0, walls: [], beds: [] } }
   private readonly furniture = new THREE.Group()
   readonly desks = new Desks()
   private readonly grounds = new THREE.Group()
@@ -334,8 +334,7 @@ export class Scene {
     for (const spot of plan.spots) {
       if (spot.rug) this.addTarget(spot.id, new THREE.BoxGeometry(spot.rug.w, 0.12, spot.rug.d), spot.rug.x, 0.06, spot.rug.z)
       else this.addTarget(spot.id, new THREE.CylinderGeometry(spot.r, spot.r, 0.12, 32), spot.x, 0.06, spot.z)
-      if (spot.look === 'poufs') continue
-      const color = colorOf(spot.id)!
+      const color = spot.color ?? colorOf(spot.id)!
       if (spot.rug) {
         const { x, z, w, d } = spot.rug
         const carpet = (grow: number, y: number, pale: number) => {
@@ -399,9 +398,11 @@ export class Scene {
     this.grounds.add(slab({ ...ground, w: ground.w + 0.8, d: ground.d + 0.8 }, 4, 0.9, 0xc9a877, -0.25), slab(ground, 4, 0.3, 0xb3c67a, 0))
     this.grounds.add(...together([
       ...paths.map((path) => ribbon(path, 0xeedfbd, 0.02)),
-      flat({ x: 0, z: 0, w: court.w * 2 + 0.5, d: court.d * 2 + 0.5 }, 0xc8694a, 0.026, 1.2), flat({ x: 0, z: 0, w: court.w * 2, d: court.d * 2 }, 0xf3e3c8, 0.032, 1),
-      ...court.beds.flatMap((bed) => [flat({ ...bed, w: bed.w - 0.1, d: bed.d - 0.1 }, 0x3fa7a0, 0.038), flat({ ...bed, w: bed.w - 0.5, d: bed.d - 0.5 }, 0x9dba66, 0.044)]),
-    ]), tiled(court.walks, 'walk', 2, 0.05), tiled(court.alcoves, 'alcove', 1.6, 0.05), plaza(5.5, 0.056))
+// One plain floor with a clear edge.
+      flat({ x: 0, z: 0, w: court.w * 2 + 0.6, d: court.d * 2 + 0.6 }, 0xb9603f, 0.026, 0.1), flat({ x: 0, z: 0, w: court.w * 2 - 0.4, d: court.d * 2 - 0.4 }, 0xf6ecd9, 0.032, 0.1),
+      disc(5.2, 0xb9603f, 0.036), disc(4.95, 0xeadbbd, 0.04),
+      ...court.beds.flatMap((bed) => [flat(bed, 0xb9603f, 0.036, 0.1), flat({ ...bed, w: bed.w - 0.3, d: bed.d - 0.3 }, 0x9dba66, 0.044, 0.1)]),
+    ]), ...together(court.walls.flatMap((wall) => [slab(wall, 0.05, 0.9, 0xfaf4e6, 0.9), slab({ ...wall, w: wall.w + 0.08, d: wall.d + 0.08 }, 0.05, 0.08, 0x9c6b45, 0.98)])).map((mesh) => { mesh.castShadow = true; return mesh }))
   }
 
   private addArea({ x, z, w, d, color, kind, name, label }: Area) {
@@ -439,15 +440,17 @@ export class Scene {
       onDesks.set(id, mesh)
     }
     this.desks.carry(onDesks)
-    for (const { id, x, z, r, look } of this.plan.spots) {
+    for (const { id, x, z, r, look, turn, rug } of this.plan.spots) {
       const sign = signs.get(id)
       if (!sign) continue
       const { mesh, width } = lettering(sign.text, 0.6, sign.free ? '#1b2a41' : '#b5483a', 600)
       mesh.rotation.x = -Math.PI / 2
       const out = r - (look === 'stools' ? 0.4 : look === 'sofas' ? -0.1 : 0)
-      const around = look === 'couch' ? { x: x - 0.75, z, w: 0, d: 0 } : { x, z, w: out, d: out } // between the tables, or around
+      const most = look === 'couch' ? 3 : look === 'room' ? (Math.abs(Math.sin(turn)) < 0.5 ? 4.4 : 2.7) : Math.max(r * 1.6, 3.2)
+      // Between the tables of a couch, at the front of a room (before it, where that is at a side), or around.
+      const front = !rug || look !== 'room' ? 0 : Math.abs(Math.sin(turn)) < 0.5 ? rug.w / 2 - 0.75 : rug.w / 2 + 0.2 + Math.min(width, most) / 2
+      const around = look === 'couch' ? { x: x - 0.75, z, w: 0, d: 0 } : front ? { x: x + Math.round(Math.sin(turn)) * front, z: z + Math.round(Math.cos(turn)) * front, w: 0, d: 0 } : { x, z, w: out, d: out }
       mesh.userData = { word: true, around }
-      const most = look === 'couch' ? 3 : Math.max(r * 1.6, 3.2)
       if (width > most) mesh.scale.setScalar(most / width)
       mesh.position.set(around.x, 0.1, around.z + around.d)
       this.signs.add(mesh)

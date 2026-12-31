@@ -95,15 +95,16 @@ await finish(async () => {
   await arrived(me, 'Me')
   await until(me, 'the microphone is on at a meeting spot', () => window.office.call.room?.localParticipant.isMicrophoneEnabled)
   await showMap(me)
-  await across(first.x - first.r - 1) // whoever stops inside the circle sits down again
+  const half = first.rug.w / 2
+  await along(first.z + half + 0.9) // out at the front: there is a wall behind it and at its sides
+  await across(first.x + half + 1)
   await at(ben, 'Me', '')
-  const beside = await along(first.z + 1.6) // it stops up to 0.4 earlier: clear of the poufs, and still inside the circle
+  const beside = await along(first.z + half - 0.6) // it stops up to 0.4 earlier: before the seats and the walls, and still inside
   const before = ben.received.length
-  const past = await across(first.x + first.r + 0.6) // through the circle
-  assert.ok(past.x > first.x + first.r, `did not get past the table: ${JSON.stringify({ beside, past, first })}`)
-  let ended = await across(last.x)
-  if (Math.hypot(ended.x - last.x, ended.z - last.z) > last.r) ended = await along(last.z)
-  assert.ok(Math.hypot(ended.x - last.x, ended.z - last.z) < last.r, `did not get to the spot: ${JSON.stringify({ ended, last })}`)
+  const past = await across(first.x - half - 0.9) // through the front of it
+  assert.ok(past.x < first.x - half, `did not get past the table: ${JSON.stringify({ beside, past, first })}`)
+  const ended = await across(last.x)
+  assert.ok(Math.abs(ended.x - last.x) < last.rug.w / 2 && Math.abs(ended.z - last.z) < last.rug.d / 2, `did not get to the spot: ${JSON.stringify({ ended, last })}`)
   await at(me, 'Me', last.id)
   await at(ben, 'Me', last.id)
   const steps = ben.received.slice(before).map((m) => JSON.parse(m)).filter((m) => m.type === 'state').map((m) => m.people.find((p) => p.name === 'Me').spot)
@@ -118,7 +119,6 @@ await finish(async () => {
   await at(ben, 'Ben', first.id)
   await arrived(ben, 'Ben')
   await showMap(ben)
-  await walk(ben, 'Ben', 'x', first.x - first.r - 1)
   await walk(ben, 'Ben', 'z', 0) // the way to the fountain
   await at(me, 'Ben', '')
   await silent(ben, 'Ben on the way')
@@ -127,7 +127,7 @@ await finish(async () => {
   await goTo(me, first.id)
   await arrived(me, 'Me')
   await showMap(me)
-  await across(first.x - first.r - 1)
+  await along(first.z + half + 0.9)
   await across(other.x)
   const blocked = await along(other.z + 3)
   assert.ok(blocked.z < other.z - 0.5 && blocked.z > other.z - 1.6, `walked through Ben: ${JSON.stringify({ other, blocked })}`)
