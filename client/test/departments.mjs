@@ -1,9 +1,14 @@
 // Somebody in several departments switches under their name. They have one desk at a time.
 import assert from 'node:assert/strict'
-import { enter, finish, launch, open, person, signIn, startOffice, steady, until } from './setup.mjs'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { enter, finish, folder, launch, open, person, signIn, startOffice, steady, until } from './setup.mjs'
 
 await finish(async () => {
-  const site = await startOffice(8480)
+  const config = join(folder, 'departments.yaml')
+  writeFileSync(join(folder, 'product.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="100" height="100"><circle cx="5" cy="5" r="5" fill="#e0218a"/></svg>')
+  writeFileSync(config, readFileSync('../server/office.yaml', 'utf8').replace('{ name: Product, desks: 4 }', '{ name: Product, desks: 4, image: product.svg }'))
+  const site = await startOffice(8480, { env: { OFFICE_CONFIG: config } })
   const browser = await launch()
   const [ana, ben] = [await open(browser, site), await open(await launch(), site)]
   await signIn(ana); await enter(ana, 'Ana', 'product')
@@ -11,6 +16,9 @@ await finish(async () => {
   const mine = ana.getByRole('group', { name: 'Your departments' })
   const names = () => mine.getByRole('button').allInnerTexts()
   assert.deepEqual(await names(), ['Product', '+'])
+  // Product has the logo of the office, and Engineering a badge made from its name.
+  await until(ana, 'both have their badge on the map', () => window.office.scene.building.children.filter((o) => o.name === 'badge').length === 2)
+  assert.ok(await mine.locator('img.badge').evaluate((image) => image.complete && image.naturalWidth > 0))
 
   await mine.getByRole('button', { name: 'Choose your departments' }).click()
   await ana.getByRole('checkbox', { name: 'Engineering' }).check()
@@ -23,10 +31,18 @@ await finish(async () => {
   const old = (await person(ana, 'Ana')).desk
   await mine.getByRole('button', { name: 'Engineering' }).click()
   await until(ana, 'Ana sits in Engineering', () => { const p = window.office.state.value.people.find((p) => p.name === 'Ana'); return p.desk.startsWith('engineering/') && p.area === 'engineering' && !p.at })
+  await ana.getByText('You moved to Engineering.').waitFor()
   assert.equal(await mine.getByRole('button', { name: 'Engineering' }).getAttribute('aria-pressed'), 'true')
   assert.equal(await ben.evaluate((desk) => window.office.state.value.desks[desk], old), undefined)
   await steady(ana)
   await ana.screenshot({ path: 'test/departments.png' })
+
+  await mine.getByRole('button', { name: 'Choose your departments' }).click()
+  await ana.getByLabel('Your main department').selectOption('engineering')
+  await ana.getByText('Engineering is your main department now.').waitFor()
+  await ana.getByRole('button', { name: 'Done' }).click()
+  await until(ana, 'the old one stays', () => { const p = window.office.state.value.people.find((p) => p.name === 'Ana'); return p.team === 'engineering' && p.also.join() === 'product' })
+  assert.deepEqual(await names(), ['Engineering', 'Product', '+'])
 
   // It is the same after the connection was lost, and after coming back.
   await ana.reload()

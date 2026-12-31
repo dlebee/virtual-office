@@ -61,6 +61,7 @@ function solid(geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation,
   mesh.castShadow = mesh.receiveShadow = true
   return mesh
 }
+const BADGE = 2.4 // as high as the two lines of a department
 /** Text lying on the floor, or on the front of a desk. */
 function lettering(text: string, height: number, color: string, weight = 700) {
   const canvas = document.createElement('canvas')
@@ -100,6 +101,8 @@ export class Scene {
   readonly cards = new Map<string, HTMLElement>()
   /** Something above a meeting spot. */
   readonly pins = new Map<string, HTMLElement>()
+  /** What to put next to the name of a department. */
+  badgeOf: (area: string) => Promise<HTMLCanvasElement> | undefined = () => undefined
   /** Who we walk after, until we walk ourselves. */
   followee = ''
 
@@ -420,7 +423,7 @@ export class Scene {
     ]), ...together(court.walls.flatMap((wall) => [slab(wall, 0.05, 0.9, 0xfaf4e6, 0.9), slab({ ...wall, w: wall.w + 0.08, d: wall.d + 0.08 }, 0.05, 0.08, 0x9c6b45, 0.98)])).map((mesh) => { mesh.castShadow = true; return mesh }))
   }
 
-  private addArea({ x, z, w, d, color, kind, name, label }: Area) {
+  private addArea({ id, x, z, w, d, color, kind, name, label }: Area) {
     if (kind !== 'hall') {
       const floor = (grow: number, y: number, pale: number) => {
         const mesh = slab({ x, z, w: w + grow, d: d + grow }, 0.9, 0.05, color, y)
@@ -431,12 +434,26 @@ export class Scene {
       floor(0, 0.045, 0.52)
     }
     const { mesh, width } = lettering(name, 1.6, '#1b2a41')
-    const shrink = Math.min(1, label.most / width)
+    const after = kind === 'team' ? BADGE + 0.4 : 0
+    const shrink = Math.min(1, (label.most - after) / width)
     mesh.scale.setScalar(shrink)
     mesh.rotation.x = -Math.PI / 2
     mesh.userData.word = true
-    mesh.position.set(label.x + (kind === 'hall' ? 0 : (width * shrink) / 2), 0.07, label.z)
+    mesh.position.set(label.x + after + (kind === 'hall' ? 0 : (width * shrink) / 2), 0.07, label.z)
     this.building.add(mesh)
+    if (after) void this.badgeOf(id)?.then((picture) => {
+      if (mesh.parent !== this.building) return // another plan by now
+      const map = new THREE.CanvasTexture(picture)
+      map.colorSpace = THREE.SRGBColorSpace
+      map.anisotropy = 8
+      const badge = new THREE.Mesh(new THREE.PlaneGeometry(BADGE, BADGE), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }))
+      badge.name = 'badge'
+      badge.rotation.x = -Math.PI / 2
+      badge.userData.word = true
+      badge.position.set(label.x + BADGE / 2, 0.07, label.z + 0.6)
+      this.building.add(badge)
+      this.lettered = NaN
+    }).catch((error) => console.warn('No badge for', name, error))
   }
 
   /** Names on desks, and how full the meeting spots are. */
@@ -470,15 +487,16 @@ export class Scene {
       mesh.position.set(around.x, 0.1, around.z + around.d)
       this.signs.add(mesh)
     }
-    for (const { id, label } of this.plan.areas) {
+    for (const { id, label, kind } of this.plan.areas) {
       const sign = signs.get(id)
       if (!sign) continue
+      const after = kind === 'team' ? BADGE + 0.4 : 0
       const { mesh, width } = lettering(sign.text, 0.95, '#6b6658', 500)
-      const shrink = Math.min(1, label.most / width)
+      const shrink = Math.min(1, (label.most - after) / width)
       mesh.scale.setScalar(shrink)
       mesh.rotation.x = -Math.PI / 2
       mesh.userData.word = true
-      mesh.position.set(label.x + (width * shrink) / 2, 0.07, label.z + 1.4)
+      mesh.position.set(label.x + after + (width * shrink) / 2, 0.07, label.z + 1.4)
       this.signs.add(mesh)
     }
   }

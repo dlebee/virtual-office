@@ -209,7 +209,7 @@ export function Door() {
         : <label>Your name<input name="name" required maxLength={40} value={name} onInput={(e) => setName(e.currentTarget.value)} autocomplete="name" /></label>}
       {found.you.email && <label>This computer<input name="computer" required maxLength={24} value={computer} onInput={(e) => setComputer(e.currentTarget.value)} />
         <small>Others see it when you are here with several.</small></label>}
-      {!!found.config.teams?.length && <DepartmentPicker config={found.config} mine={mine} picked={setMine} />}
+      {!!found.config.teams?.length && <DepartmentPicker config={found.config} server={found.server} mine={mine} picked={setMine} />}
       <LookPicker look={look} shown={looksOf([{ id: '', ...look }]).get('')!} picked={setLook} />
       <button class="gold">Walk in</button>
       <button type="button" class="plain" onClick={() => {

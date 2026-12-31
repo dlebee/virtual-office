@@ -2,7 +2,8 @@ import type { CenterpieceConfig } from './centerpiece'
 
 export type CommonArea = { id: string; name: string; spots: number[] | null; center?: number }
 /** The higher `center` is, the closer it is to the courtyard. */
-export type Team = { id: string; name: string; desks: number; spots: number[] | null; center?: number }
+/** `image` is where its logo is on the server, if it has one. */
+export type Team = { id: string; name: string; desks: number; spots: number[] | null; center?: number; image?: string }
 export type BoardConfig = { source: string; tokens: string[]; place: 'square-nw' | 'square-ne' | 'square-sw' | 'square-se' }
 export type Config = {
   boards?: BoardConfig[]

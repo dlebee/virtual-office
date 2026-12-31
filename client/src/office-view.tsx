@@ -1,6 +1,7 @@
 import { PersonStanding, Armchair, ArrowLeftRight, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { looksOf } from './avatars'
+import { Badge, badgePicture } from './badge'
 import { directChannel, show, shown, unread, unreadCount } from './chat'
 import { ChatPanel } from './chat-panel'
 import { DeviceMenu, IconButton, Popup } from './controls'
@@ -13,7 +14,7 @@ import { Face, LookPicker } from './face'
 import { GuestList } from './guests'
 import { savedMeet } from './keys'
 import { Card, MeetingGrid } from './meeting'
-import { belong, sitIn, offer, joinLiveKit, switchProvider, openMeet, useMeet, connectMeet, disconnectMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, rest, me, microphone, notice, myself, openShared, removeSpot, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
+import { belong, sitIn, offer, joinLiveKit, switchProvider, openMeet, useMeet, connectMeet, disconnectMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, rest, me, microphone, notice, myself, openShared, removeSpot, session as current, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
 import { areaAt, toOffset, areaName, fromOffset, layOut, type Plan, sizeName, spotName, standing } from './plan'
 import { JUMP, keys, watchReactions } from './reactions'
 import { Scene, type MapTarget, type Sign } from './scene'
@@ -126,7 +127,7 @@ function People({ config, plan, looks, change, choose, belong }: { config: Confi
             <span class="departments" role="group" aria-label="Your departments">
               {teams.map((t) => {
                 const here = areaOf(p.desk) === t.id
-                return <button key={t.id} aria-pressed={here} title={here ? `Your desk is in ${t.name}` : `Move to a desk in ${t.name}`} onClick={() => (here ? goBack() : sitIn(t.id))}>{t.name}</button>
+                return <button key={t.id} aria-pressed={here} title={here ? `Your desk is in ${t.name}` : `Move to a desk in ${t.name}`} onClick={() => (here ? goBack() : sitIn(t.id))}><Badge config={config} team={t} server={current.value!.server} />{t.name}</button>
               })}
               <button class="more" aria-label="Choose your departments" title="Choose your departments" onClick={belong}>{teams.length ? '+' : 'Departments +'}</button>
             </span>
@@ -201,6 +202,7 @@ export function OfficeView({ session }: { session: Session }) {
   useEffect(() => {
     if (!scene) return
     setTarget(undefined)
+    scene.badgeOf = (id) => { const team = config.teams?.find((t) => t.id === id); return team && badgePicture(config, team, session.server) }
     scene.showPlan(plan)
     scene.drive({
       id: me.value,
@@ -382,7 +384,7 @@ export function OfficeView({ session }: { session: Session }) {
           )}
           {popup === 'departments' && mine && (
             <Popup label="Your departments" wide close={close}>
-              <DepartmentPicker config={config} mine={{ team: mine.team, also: mine.also ?? [] }} picked={({ team, also }) => { saveProfile({ ...profile(), team, also }); belong(team, also) }} />
+              <DepartmentPicker config={config} server={session.server} mine={{ team: mine.team, also: mine.also ?? [] }} picked={({ team, also }) => { saveProfile({ ...profile(), team, also }); belong(team, also) }} />
               <small>You have one desk at a time. Switch under your name: the desk you leave is free for others.</small>
               <button onClick={close}>Done</button>
             </Popup>

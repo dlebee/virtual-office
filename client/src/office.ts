@@ -7,6 +7,7 @@ import { callSettings } from './devices'
 import { encrypt, saveInside } from './keys'
 import { reacted } from './reactions'
 import { Link, type Who } from './link'
+import { areaName } from './plan'
 import { watchPresence } from './presence'
 import { allowMeet, endMeet, type Session } from './server'
 import type { CallInfo, Offset, Person, State } from './types'
@@ -138,6 +139,10 @@ export function enter(into: Session, who: Who) {
     state: (next) => {
       state.value = next
       if (notice.value.startsWith('Connection lost')) notice.value = ''
+      if (moving && next.people.find((p) => p.id === me.value)?.desk.startsWith(moving + '/')) {
+        tell(`✓ You moved to ${areaName(into.config, moving)}. This is your desk now.`)
+        moving = ''
+      }
     },
     call: (info) => {
       offer.value = info
@@ -159,6 +164,7 @@ export function enter(into: Session, who: Who) {
     chat: (channel, messages, all) => chat.received(into, myself.value, channel, messages, all),
     chatClosed: chat.closed,
     error: (message) => {
+      moving = ''
       notice.value = message
       if (message.startsWith('Connection lost')) online.value = false
     },
@@ -201,8 +207,22 @@ export function go(place: string, seat?: number) {
 }
 export const goBack = () => send({ type: 'back' })
 /** Moves us to a free desk in another of our departments. The one we had is free then. */
-export const sitIn = (team: string) => send({ type: 'department', team })
-export const belong = (team: string, also: string[]) => link?.belong(team, also)
+export function sitIn(team: string) {
+  send({ type: 'department', team })
+  moving = team
+}
+let moving = '' // until the office says that we are there
+export function belong(team: string, also: string[]) {
+  const main = state.value?.people.find((p) => p.id === me.value)?.team
+  link?.belong(team, also)
+  tell(!team ? 'Saved. You have no main department.' : team !== main ? `Saved. ${areaName(session.value!.config, team)} is your main department now.` : 'Saved.')
+}
+
+/** Says that something worked, for a moment. */
+function tell(text: string) {
+  notice.value = text
+  setTimeout(() => { if (notice.value === text) notice.value = '' }, 5000)
+}
 export const giveUpDesk = () => send({ type: 'hallway' })
 /** At their own desk, and not somewhere around it. */
 export const isAtDesk = (person?: Person) => !!person?.desk && !person.spot && !person.at

@@ -65,6 +65,9 @@ type Team struct {
 	Spots []int  `yaml:"spots" json:"spots"`
 	// Like that of a common area.
 	Center int `yaml:"center" json:"center"`
+	// A link, or a file next to the configuration; for clients, where to get it. Without one the app makes a badge from the name.
+	Image   string `yaml:"image" json:"image,omitempty"`
+	picture *picture
 }
 
 var validID = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -81,6 +84,11 @@ func loadConfig(path string) (*Config, error) {
 	config.fill()
 	if err := config.check(); err != nil {
 		return nil, fmt.Errorf("%s:\n%w", path, err)
+	}
+	for i := range config.Teams {
+		if err := config.Teams[i].load(filepath.Dir(path)); err != nil {
+			return nil, fmt.Errorf("%s:\n%w", path, err)
+		}
 	}
 	if config.Centerpiece != nil {
 		if err := config.Centerpiece.load(filepath.Dir(path)); err != nil {

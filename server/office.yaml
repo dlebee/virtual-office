@@ -57,6 +57,8 @@ keep_chats_days: 30
 #   center: the higher, the closer to the courtyard, like 10 for who everybody goes to. 0 if you leave it out. Somebody with
 #           a higher number is never further from the fountain than somebody with a lower one, measured to the closest edge
 #           of their office. With equal numbers, common areas come first, and then it goes by the order here.
+#   image:  its logo: a link with https, or a PNG, JPEG, WebP, GIF or SVG file next to this one. Without it the app makes a
+#           badge from the name.
 #   id:     keeps the desks when you rename the team; without it, it is made from the name.
 teams:
   - { name: Product, desks: 4 }

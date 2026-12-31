@@ -135,6 +135,7 @@ func routes(server *Server) http.Handler {
 		})
 	})
 	mux.HandleFunc("GET /api/centerpiece/{n}", server.config.Centerpiece.serve)
+	mux.HandleFunc("GET /api/departments/{id}/image", server.config.servePicture)
 	mux.HandleFunc("POST /api/login", server.serveLogin)
 	mux.HandleFunc("POST /api/renew", server.serveRenew)
 	mux.HandleFunc("POST /api/guests", server.serveGuests)
