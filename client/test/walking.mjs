@@ -167,7 +167,7 @@ await finish(async () => {
   await until(me, 'unmuted', () => window.office.call.room.localParticipant.isMicrophoneEnabled)
 
   await goTo(me, first.id)
-  await until(me, 'the next call starts', (id) => window.office.call.room?.name === id && window.office.call.room.localParticipant.isMicrophoneEnabled, first.id)
+  await until(me, 'the next call starts', (id) => window.office.call.room?.name.endsWith('/' + id) && window.office.call.room.localParticipant.isMicrophoneEnabled, first.id)
   await uses(wanted)
   me.leaving = true
   await me.getByRole('button', { name: 'Leave the office' }).click()

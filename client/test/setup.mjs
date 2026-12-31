@@ -122,7 +122,7 @@ export async function showMap(page) {
 /** Goes to a desk, or to a meeting spot and into its call: whoever leaves before that gets an error from the browser. */
 export async function goTo(page, id) {
   await page.evaluate((id) => window.office.go(id), id)
-  if (id.includes('/spot-')) await until(page, `the call at ${id}`, (id) => window.office.call.room?.name === id && window.office.call.room.state === 'connected', id)
+  if (id.includes('/spot-')) await until(page, `the call at ${id}`, (id) => window.office.call.room?.name.endsWith('/' + id) && window.office.call.room.state === 'connected', id)
 }
 export const at = (page, name, id) => until(page, `${name} is at ${id || 'no spot'}`, ([name, id]) => window.office.state.value.people.find((p) => p.name === name)?.spot === id, [name, id])
 /** Tells the server something, whatever the buttons allow. */

@@ -82,7 +82,7 @@ await finish(async () => {
   const { spot: met } = await person(cleo, 'Ana')
   assert.equal(await cleo.evaluate((id) => window.office.plan.spots.find((s) => s.id === id).size, met), 2, 'they did not meet at a 1:1')
   await Promise.all([live(ana, 'Ben'), live(ben, 'Ana')])
-  assert.equal(await ana.evaluate(() => window.office.call.room.name), met)
+  assert.ok((await ana.evaluate(() => window.office.call.room.name)).endsWith('/' + met))
 
   // Others see a pin on a meeting, and can join it there.
   await cleo.locator('.pin', { hasText: '1:1 2/2' }).waitFor()

@@ -107,7 +107,7 @@ func TestPasswordModeHasNoAdmins(t *testing.T) {
 	token, err := tokens.issue(tokens.signedIn(claims{}, Account{}))
 	ok(t, err)
 	w := httptest.NewRecorder()
-	routes(s, 1).ServeHTTP(w, httptest.NewRequest("POST", "/api/guests", strings.NewReader(`{"do": "list", "token": "`+token+`"}`)))
+	routes(s).ServeHTTP(w, httptest.NewRequest("POST", "/api/guests", strings.NewReader(`{"do": "list", "token": "`+token+`"}`)))
 	if w.Code != http.StatusForbidden {
 		t.Fatal(w.Code)
 	}
@@ -210,7 +210,7 @@ func TestGuestsLeaveAtOnce(t *testing.T) {
 			}
 			select {
 			case got := <-o.hungUp:
-				if got != "hall/spot-1 "+guest.id {
+				if got != "here test/hall/spot-1 "+guest.id {
 					t.Fatal(got)
 				}
 			case <-time.After(5 * time.Second):
@@ -240,7 +240,7 @@ func TestCallsAreForWhoIsThere(t *testing.T) {
 	ok(t, err)
 	boss.say(map[string]string{"type": "spot", "place": "hall/spot-1"})
 	call := boss.next("call", nil)["token"].(string)
-	forged, err := auth.NewAccessToken("office", "another secret").SetIdentity(boss.id).SetVideoGrant(&auth.VideoGrant{RoomJoin: true, Room: "hall/spot-1"}).ToJWT()
+	forged, err := auth.NewAccessToken("office", "another secret").SetIdentity(boss.id).SetVideoGrant(&auth.VideoGrant{RoomJoin: true, Room: "test/hall/spot-1"}).ToJWT()
 	ok(t, err)
 	if !o.inCall(call) || o.inCall(forged) || o.inCall("") {
 		t.Fatal("the wrong people get in")

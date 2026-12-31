@@ -82,6 +82,13 @@ Set `call_providers` in `server/office.yaml` and restart the server. Update the 
 
 Who arrives at a spot is in its LiveKit call. When others switch a spot, each person clicks to join.
 
+**More LiveKit servers.** `OFFICE_LIVEKITS` in `server/.env` lists them; `here` is the one that the office runs itself. A
+meeting is on one server, for everybody in it, and a new one starts where the least is going on: calls count by how much
+the server has to pass on, those of other offices too. The office sets up every call, so apps notice nothing, and only the
+office has to reach the address in the list. Sound and pictures go straight to each server, which needs its own public
+UDP and TCP port. When a server is gone, its meetings go on at another one after about a second. On Kevaso,
+`deploy/livekit.sh gluwa 2` starts two more as a silo set.
+
 **Google Meet.** Use `OFFICE_AUTH=google` with the desktop client. Enable the Google Meet REST API in the OAuth
 client's Cloud project and allow `https://www.googleapis.com/auth/meetings.space.created` on the consent screen.
 Signing in to the office never asks for this, so nobody is kept out by it. The app asks when somebody first chooses

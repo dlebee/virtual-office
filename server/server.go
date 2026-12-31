@@ -34,14 +34,16 @@ var (
 
 // Server keeps everybody's browser up to date. All of it is in memory.
 type Server struct {
-	config                *Config
-	auth                  Auth
-	tokens                *Tokens
-	mediaKey, mediaSecret string
+	config      *Config
+	auth        Auth
+	tokens      *Tokens
+	media       []*mediaServer // empty without LiveKit
+	mediaFailed chan struct{}  // somebody could not reach one: look now
+	run         string         // names our calls there; another one each time we start
 
 	guesses *limiter
-	proxies []netip.Prefix            // in front of us
-	hangUp  func(room, person string) // takes somebody out of a call
+	proxies []netip.Prefix                             // in front of us
+	hangUp  func(on *mediaServer, room, person string) // takes somebody out of a call
 
 	mu           sync.Mutex
 	building     *Building
@@ -61,6 +63,7 @@ type link struct {
 	room     string      // admitted to LiveKit
 	email    string      // verified by Google
 	offer    callMessage // current choice before joining
+	waits    bool        // for a video server, to go on
 	close    func(websocket.StatusCode, string)
 }
 
@@ -111,10 +114,11 @@ type stateMessage struct {
 }
 
 type callMessage struct {
-	Place    string `json:"place"`
-	Provider string `json:"provider,omitempty"`
-	Meet     string `json:"meet,omitempty"`
-	Starting bool   `json:"starting,omitempty"`
+	Place    string       `json:"place"`
+	Provider string       `json:"provider,omitempty"`
+	Meet     string       `json:"meet,omitempty"`
+	Starting bool         `json:"starting,omitempty"`
+	on       *mediaServer // with LiveKit; nil if none answers
 
 	Type  string `json:"type"`
 	Room  string `json:"room"`
@@ -532,6 +536,13 @@ func (s *Server) update() {
 		}
 	}
 	s.meetings = active
+	for _, m := range active { // a meeting stays where it is, unless its server is gone and another one is there
+		if m.provider == "livekit" && (m.on == nil || m.on.misses >= mostMisses) {
+			if best := s.leastBusy(); best != nil {
+				m.on = best
+			}
+		}
+	}
 	// Reserve the spot once before broadcasting to everyone, even for simultaneous arrivals.
 	for _, l := range s.links {
 		place := s.roomOf(l.person)
@@ -550,7 +561,7 @@ func (s *Server) update() {
 		place := s.roomOf(l.person)
 		offer := callMessage{Place: place}
 		if m := active[place]; m != nil {
-			offer.Provider, offer.Meet, offer.Starting = m.provider, m.code, m.starting
+			offer.Provider, offer.Meet, offer.Starting, offer.on = m.provider, m.code, m.starting, m.on
 			if m.space != "" && l.email != "" && !m.invited[l.email] {
 				m.invited[l.email] = true
 				go s.inviteMeet(place, m, l)
@@ -559,10 +570,11 @@ func (s *Server) update() {
 		if offer == l.offer {
 			continue
 		}
-		arrived := l.offer.Place != place
+		// Whoever is in the call goes along to another server. Who is not in it yet still has to say so.
+		goes := l.offer.Place != place || l.offer.Provider == "livekit" && (l.room != "" || l.waits)
 		l.offer = offer
-		l.room = ""
-		if offer.Provider == "livekit" && arrived {
+		l.room, l.waits = "", false
+		if offer.Provider == "livekit" && goes {
 			s.admitCall(l)
 		} else {
 			offer.Type = "call"
@@ -573,8 +585,16 @@ func (s *Server) update() {
 
 // Who arrives at a spot is in its call. But when others switch the call, nobody's devices go on before they say so.
 func (s *Server) admitCall(l *link) {
-	room := l.offer.Place
-	token, err := s.token(l.person.ID, room)
+	room, on := l.offer.Place, l.offer.on
+	if on == nil {
+		l.waits = true
+		offer := l.offer
+		offer.Type, offer.Starting = "call", true
+		s.send(l, offer)
+		s.send(l, errorMessage{"error", "No video server answers. The call starts when one does."})
+		return
+	}
+	token, err := s.token(on, l.person.ID, room)
 	if err != nil {
 		s.send(l, errorMessage{"error", "cannot start the call"})
 		return
@@ -590,11 +610,11 @@ func (s *Server) roomOf(person *Person) string {
 	return person.Spot
 }
 
-func (s *Server) token(person, room string) (string, error) {
-	return auth.NewAccessToken(s.mediaKey, s.mediaSecret).
+func (s *Server) token(on *mediaServer, person, room string) (string, error) {
+	return auth.NewAccessToken(on.key, on.secret).
 		SetIdentity(person).
 		SetValidFor(2 * time.Minute). // only to get in
-		SetVideoGrant(&auth.VideoGrant{RoomJoin: true, Room: room}).
+		SetVideoGrant(&auth.VideoGrant{RoomJoin: true, Room: s.roomName(room)}).
 		ToJWT()
 }
 

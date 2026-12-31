@@ -1,0 +1,40 @@
+# More LiveKit servers for an office, next to the one in its own VM: livekit-0, livekit-1, and so on, each on another host.
+# The office passes on how calls are set up, so only it reaches port 7880. Sound and pictures go straight to each server.
+# livekit.sh puts this there. The version is the same as in packaging/livekit.env.
+apiVersion: kevaso/v1
+kind: EgressPolicy
+metadata: { name: livekit, namespace: office }
+spec:
+  siloSelector: { app: livekit }
+  egress:
+    - { to: 0.0.0.0/0, protocols: [udp] } # to find its public address (STUN), and to people behind a strict router
+---
+apiVersion: kevaso/v1
+kind: SiloSet
+metadata: { name: livekit, namespace: office }
+spec:
+  instances: 2
+  spread: host
+  upgradePolicy: Rolling
+  template:
+    labels: { app: livekit }
+    runtime: docker
+    container:
+      image: docker.io/livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
+      command:
+        - /livekit-server
+        - --config-body
+        - "{port: 7880, logging: {level: warn}, rtc: {tcp_port: 7895, udp_port: 7896, use_external_ip: true}}"
+    env:
+      - { name: LIVEKIT_KEYS, valueFrom: { secretKeyRef: { name: livekit, key: keys } } }
+    resources: { requests: { cpu: 1, memory: 1Gi } }
+    ports:
+      - { name: setup, port: 7880 }
+      - { name: media-tcp, port: 7895 } # not those of the office's own LiveKit, which may be on the same host
+      - { name: media-udp, port: 7896, protocol: UDP }
+    services:
+      - ports: [{ port: setup, allowFrom: [office] }]
+      - name: media
+        type: HostPort
+        hostPort: { worker: external }
+        ports: [{ port: media-tcp }, { port: media-udp }]

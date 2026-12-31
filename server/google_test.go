@@ -96,9 +96,11 @@ func openOffice(t *testing.T, google *fakeGoogle, store Store, allow, admins []s
 	proxies, err := parseProxies("127.0.0.0/8")
 	ok(t, err)
 	o := &testOffice{t: t, google: google, site: site, hungUp: make(chan string, 9)}
-	o.Server = &Server{config: config, auth: google2, tokens: tokens, building: building, links: map[string]*link{}, mediaKey: "office", mediaSecret: rand.Text(),
-		guesses: newLimiter(limitTries), proxies: proxies, hangUp: func(room, person string) { o.hungUp <- room + " " + person }}
-	site.Config.Handler = routes(o.Server, 1)
+	here, err := newMediaServer("here", "http://127.0.0.1:1", "office", rand.Text())
+	ok(t, err)
+	o.Server = &Server{config: config, auth: google2, tokens: tokens, building: building, links: map[string]*link{}, media: []*mediaServer{here}, run: "test",
+		guesses: newLimiter(limitTries), proxies: proxies, hangUp: func(on *mediaServer, room, person string) { o.hungUp <- on.name + " " + room + " " + person }}
+	site.Config.Handler = routes(o.Server)
 	site.Start()
 	t.Cleanup(site.Close)
 	return o
@@ -518,3 +520,5 @@ func TestLeavingTheListEndsAccess(t *testing.T) {
 		t.Fatal("connected")
 	}
 }
+
+func (o *testOffice) inCall(token string) bool { return o.callOf(token) != nil }

@@ -204,7 +204,7 @@ func (s *Server) dismiss(ids ...string) {
 			delete(s.links, l.person.ID)
 			s.building.leave(l.person)
 			if l.room != "" {
-				go s.hangUp(l.room, l.person.ID)
+				go s.hangUp(l.offer.on, s.roomName(l.room), l.person.ID)
 			}
 		}
 		maps.DeleteFunc(s.building.desks, func(_ string, owner Owner) bool { return owner.ID == id })

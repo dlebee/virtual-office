@@ -20,6 +20,7 @@ type meetSession struct {
 }
 type meeting struct {
 	provider, code string
+	on             *mediaServer // with LiveKit
 	starting       bool
 	space          string
 	source         oauth2.TokenSource

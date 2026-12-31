@@ -11,8 +11,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -87,26 +85,33 @@ func serve() error {
 	if slices.Contains(config.Providers, "meet") {
 		protocol.Oldest = 3
 	}
-	var mediaPort int
 	if slices.Contains(config.Providers, "livekit") {
-		mediaPort, err = strconv.Atoi(env("OFFICE_MEDIA_PORT", "7890"))
+		port, err := strconv.Atoi(env("OFFICE_MEDIA_PORT", "7890"))
 		if err != nil {
 			return fmt.Errorf("OFFICE_MEDIA_PORT: %w", err)
 		}
-		server.mediaKey, server.mediaSecret = "office", rand.Text()+rand.Text()
-		server.hangUp = func(room, person string) {
-			server.removeFromCall(fmt.Sprintf("http://127.0.0.1:%d", mediaPort), room, person)
-		}
-
-		ended, err := startMedia(ctx, mediaPort, server.mediaKey, server.mediaSecret)
+		here, err := newMediaServer("here", fmt.Sprintf("http://127.0.0.1:%d", port), "office", rand.Text()+rand.Text())
 		if err != nil {
 			return err
 		}
-		closed := make(chan struct{})
-		go func() { fail(<-ended); close(closed) }()
-		defer func() { fail(nil); <-closed }() // never leave the video server behind
+		server.run, server.mediaFailed = newRun(), make(chan struct{}, 1)
+		server.media, err = parseMedia(env("OFFICE_LIVEKITS", "here"), os.Getenv("OFFICE_LIVEKIT_KEY"), os.Getenv("OFFICE_LIVEKIT_SECRET"), here)
+		if err != nil {
+			return err
+		}
+		server.hangUp = (*mediaServer).remove
+		if slices.Contains(server.media, here) {
+			ended, err := startMedia(ctx, port, here.key, here.secret)
+			if err != nil {
+				return err
+			}
+			closed := make(chan struct{})
+			go func() { fail(<-ended); close(closed) }()
+			defer func() { fail(nil); <-closed }() // never leave the video server behind
+		}
+		go server.watchMedia(ctx)
 	}
-	handler := routes(server, mediaPort)
+	handler := routes(server)
 	go server.tidy(ctx)
 	defer server.save()
 
@@ -122,7 +127,7 @@ func serve() error {
 	return nil
 }
 
-func routes(server *Server, mediaPort int) http.Handler {
+func routes(server *Server) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/door", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, map[string]any{
@@ -154,9 +159,9 @@ func routes(server *Server, mediaPort int) http.Handler {
 
 	// Clients reach the video server through this one, so there is a single address to know.
 	if slices.Contains(server.config.Providers, "livekit") {
-		media := server.callsOnly(proxyTo(&url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", mediaPort)}))
-		mux.Handle("/media/rtc", http.StripPrefix("/media", media))
-		mux.Handle("/media/rtc/", http.StripPrefix("/media", media))
+		media := http.StripPrefix("/media", http.HandlerFunc(server.serveMedia))
+		mux.Handle("/media/rtc", media)
+		mux.Handle("/media/rtc/", media)
 	}
 
 	// Clients are desktop apps and other websites. That is safe because nothing here relies on cookies:
@@ -178,10 +183,6 @@ func read(w http.ResponseWriter, r *http.Request, into any) bool {
 		return false
 	}
 	return true
-}
-
-func proxyTo(target *url.URL) http.Handler {
-	return &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
 }
 
 func respond(w http.ResponseWriter, value any) {
