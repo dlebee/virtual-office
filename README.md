@@ -1,0 +1,96 @@
+# Office
+
+A small virtual office, seen from above. Everybody is a robot that can take a desk, walk around and meet others.
+It is an experiment, and "3d virtual office" is only a code name.
+
+- `server/`: the Go server. It knows who is where, and runs LiveKit for calls.
+- `client/`: what people see (Preact and Three.js).
+- `desktop/`: the app around it, for macOS and Windows (Go and Wails).
+- `deploy/`: how to host the server.
+
+## Start it
+
+```sh
+make setup      # once: LiveKit and the packages
+make password   # once: choose the password, or get a strong one
+make server     # http://localhost:8090
+make desktop    # the app; type localhost:8090 as the server
+```
+
+`make package` only makes the app, in `desktop/bin`. `make test` tests the server and the client, and needs Chrome.
+`make test-desktop` tests the app itself, with real windows. `make client` shows the client in a browser, for working on it.
+
+The app from `make package` is not signed by a known developer. On another Mac, open it once, then allow it in
+System Settings > Privacy & Security. macOS asks for the camera and the microphone again after every new build.
+`packaging/RELEASE.md` is about signed releases.
+
+## How it works
+
+**Meeting spots.** The camera and the microphone are only on at a meeting spot, for the people at that spot. Nobody
+sees or hears you at a desk or in the hallway. People can add more spots while the office is open. Those close when
+the last person leaves.
+
+**Offices.** Only the team can enter its office. Anybody can open a shared office, up to the number in the
+configuration.
+
+**Desks.** A desk has one owner, and stays theirs while they are away. E changes between a normal desk and a standing one.
+
+**Chat.** With one person, with an office, with everyone, or at a meeting spot. The chat of a meeting spot is gone
+when everyone leaves.
+
+**Several offices.** The bar at the left has every office you are in, and + adds one. All of them stay connected and send
+notifications, but only one at a time has the camera and the microphone. Cmd+1 to Cmd+9 (Ctrl on Windows) change
+between them. On a Mac, closing the window ends your call, and messages still arrive.
+
+**Walking.** WASD or the arrow keys, with Shift to run and Space to jump. Stop on a meeting spot to join it and sit down.
+
+## Settings
+
+`server/office.yaml` describes the building: teams, desks, meeting spots and limits. `server/.env` has the rest; see
+`server/.env.example`. Restart the server after a change.
+
+`OFFICE_STORE` says what outlives a restart: `memory` keeps nothing, `file` keeps the desks. Chats are never written
+to the disk. Another way to keep things, such as a database, is another `Store` in `server/store.go`.
+
+## Signing in
+
+`OFFICE_AUTH` chooses the way: one password for everybody (`password`), or Google and a passphrase (`google`).
+
+**Password.** The client makes two things from it:
+
+- A proof, which goes to the server. If it is right, the server answers with an access token: a JWT that it signed,
+  which says who you are. The client uses that from then on. The server only has a hash of the proof.
+- A key, which never leaves the client. Calls and chats are encrypted with keys made from it, so the server passes
+  them on but cannot read them. It does see who is where, and who writes to whom.
+
+**Google.** Google says who you are, and `google.allow` in `office.yaml` says who may come in. The office passphrase
+(`make password` sets it) works like the password above; each computer asks for it once. You can be here with several
+computers at the same time. After a month, Google is asked again.
+
+The app signs you in with Google in your browser, so an office needs no Google account or secret of its own. Set
+`OFFICE_AUTH=google`, `google.allow`, and `OFFICE_URL`: every address that people type for the office. The sign-in is made for
+the address that you typed, so another office cannot use it here.
+
+With an app of your own, make a client of the type "Desktop app" in Google Cloud, build the app with its id
+(`packaging/app.env`) and put the id in `google.clients`.
+
+**Guests**, with Google only. The `admins` in `office.yaml` invite them by name, for some time, with a link and a code. Both
+are needed, they work once and for one computer, and five wrong codes lock them. Set `OFFICE_STORE=file`, or a restart
+forgets the guests. Guests type their full name when they join, and are shown with it and “(guest)”.
+
+After 10 wrong tries from one address in 10 minutes, it has to wait.
+
+What this does not protect from:
+
+- Somebody who has the server's files can try to guess the password or passphrase. Take a strong one.
+- Everybody who was inside had the key, guests too. Removing somebody keeps them out, but if they also got at what goes
+  through the server, they could read it. When you do not trust somebody any more, change the passphrase. That ends all sign-ins and guests.
+- The server says who is who. A bad one could show somebody under another name, or let in somebody who has the key.
+- The page of an invitation comes from the server. A bad one could read the link there, and would then only have to
+  guess the code. Pasting the link into the app avoids that page.
+- Over plain http, others on the network can take your sign-in while you make it. And an address like
+  `http://192.168.1.20:8090` can be another office in another network, so Google does not protect you as well there.
+- Whoever leaves the company stays signed in for up to a month if the list has the whole company. Change the
+  passphrase to end it sooner.
+
+Another way to sign in is another `Auth` in `server/auth.go`.

@@ -1,0 +1,10 @@
+company: Test
+hallway_spots: [2]
+extra_spots: 2
+shared_offices: { max: 2, desks: 2, spots: [2] }
+teams:
+  - { id: red, name: Red, desks: 2, spots: [2] }
+  - { id: blue, name: Blue, desks: 1 }
+keep_desks_days: 7
+chat_history: 5
+keep_chats_days: 7

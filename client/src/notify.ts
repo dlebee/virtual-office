@@ -1,0 +1,114 @@
+import { effect, untracked } from '@preact/signals'
+import { chats, type Message, show, shown, unread, unreadCount, watchMessages } from './chat'
+import { desktop, looking } from './desktop'
+import { gifIn } from './gifs'
+import { forgetLogin } from './keys'
+import { type Ask, asks, leave, leaveCall, notice, online, session, state } from './office'
+import { areaName } from './plan'
+import { address, company, invitation, readInvitation } from './server'
+
+/**
+ * What the desktop app gives the client: an object at `window.desktop`, there before the client's own script runs.
+ * Every office is one page with this client. All of them keep running, and one is in front. The tests run without it.
+ *
+ * The client calls these:
+ */
+export type Shell = {
+  /**
+   * Which office this page is, always the same for the same office: letters, digits and dashes. Offices whose pages
+   * share one localStorage need it, as sign-ins are kept under it. Leave it out if each page has a storage of its own.
+   */
+  office?: string
+  /**
+   * At the start, and whenever something changes. No `name` means that the client does not know yet which office this is:
+   * keep the name from before. An empty one means that nobody is signed in here any more. `unread` has questions too.
+   */
+  report(status: { name?: string; server?: string; connected: boolean; unread: number }): void
+  /** Shows a notification of the computer. The text was encrypted on its way here, so it must not go anywhere else. */
+  notify(message: { title: string; body: string; channel: string }): void
+  /**
+   * This office wants the microphone and the camera. The shell calls `onEndCall` of the office that has them, waits
+   * for its `callEnded`, and only then answers, with the names of the offices whose call ended. If that takes too long,
+   * reload the other page. Handle one request at a time. From the answer until `callEnded`, this office is in a call.
+   */
+  startCall(): Promise<string[]>
+  /** The microphone and the camera are off. May come more than once. */
+  callEnded(): void
+  /**
+   * Optional: signs somebody in with Google in the browser of the computer, and gives the ID token with this nonce in it.
+   * Rejects with something that people can read. A new call ends the one before.
+   */
+  signInWithGoogle?(nonce: string): Promise<string>
+
+  // And these take a function, once, which the shell calls:
+
+  /** `shown`: this office is in front. `looking`: and the window has the focus. Call it at once, and on every change. */
+  onHere(act: (here: { shown: boolean; looking: boolean }) => void): void
+  /** Somebody clicked a notification. Bring the window and this office to the front, then pass on its `channel`. */
+  onOpen(act: (channel: string) => void): void
+  /** Leave the call. `because` ends the sentence "You left the meeting: …". The client answers with `callEnded`. */
+  onEndCall(act: (because: string) => void): void
+  /** Optional: whether anybody uses the computer (idle after 5 minutes). Otherwise only this page is watched. */
+  onIdle?(act: (computer: { idle: boolean; locked: boolean }) => void): void
+  /** Optional, for a shared localStorage: this office is being removed. The client leaves, forgets the sign-in and reports an empty name. */
+  onForget?(act: () => void): void
+  /**
+   * Optional: somebody opened a link of the app, such as an invitation. Pass it on as it is, to a page where nobody is
+   * signed in, also if it is what started the app. The part after # is a secret: never write it down. The client only
+   * shows it.
+   */
+  onJoin?(act: (link: string) => void): void
+}
+
+// Tells people about messages and questions they are not looking at. The text was decrypted here, and goes nowhere
+// but to the notifications of this computer.
+
+function notify(title: string, body: string, channel = '') {
+  desktop.notify({ title: `${company.value}: ${title}`, body, channel })
+}
+
+function open(channel: string) {
+  if (channel in chats.value) show(channel) // it may be closed by now
+}
+
+function whereIn(channel: string) {
+  const [kind, id] = channel.split('/')
+  if (kind === 'dm') return ''
+  if (kind === 'area') return id === 'hall' ? ' to everyone' : ` in ${areaName(session.value!.config, id)}`
+  return kind === 'ghost' ? ' in the ghost meeting' : ' in the meeting'
+}
+
+watchMessages((channel, messages: Message[]) => {
+  if (!session.value) return
+  const last = messages.at(-1)!
+  const more = messages.length > 1 ? ` (and ${messages.length - 1} more)` : ''
+  notify(`${last.name}${whereIn(channel)}`, (gifIn(last.text) ? 'Sent a GIF' : last.text) + more, channel)
+})
+
+let known: Ask[] = []
+effect(() => {
+  const fresh = asks.value.filter((ask) => !known.includes(ask))
+  known = asks.value
+  if (looking.peek()) return
+  const nameOf = (id: string) => state.peek()?.people.find((p) => p.id === id)?.name ?? 'Somebody'
+  for (const { kind, from, person } of fresh) {
+    notify(nameOf(from), kind === 'invite' ? 'Invites you to a meeting' : kind === 'ask' ? 'Asks for a ghost meeting' : `Wants to add ${nameOf(person)} to the ghost meeting`)
+  }
+})
+
+effect(() => { if (looking.value) untracked(() => { if (unread.value[shown.value]) show(shown.value) }) }) // back at an open chat: now it is read
+
+effect(() => desktop.report({ name: company.value, server: address.value, connected: online.value, unread: unreadCount.value + asks.value.length }))
+desktop.onOpen(open)
+desktop.onEndCall((because) => void leaveCall(because))
+desktop.onForget?.(() => {
+  leave()
+  forgetLogin()
+  address.value = company.value = ''
+})
+desktop.onJoin?.((link) => {
+  const read = readInvitation(link)
+  if (read) invitation.value = read
+  notice.value = !read ? 'That invitation is not complete. Copy all of it, or ask for a new one.'
+    : session.value ? 'You opened an invitation. Leave this office to use it.' : ''
+})

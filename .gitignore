@@ -1,0 +1,33 @@
+# Secrets and what the server saves
+.env
+.env.*
+!.env.example
+office-state.json
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.provisionprofile
+
+# Packages and build output
+node_modules/
+/build/
+/dist/
+/server/office
+/client/dist/
+/desktop/bin/
+/desktop/client/
+*.syso
+*.tsbuildinfo
+
+# Pictures that the tests take
+/client/test/*.png
+
+# Blender's backups
+*.blend[0-9]*
+
+*.log
+.DS_Store
+.google-client-secret
+deploy/office.yaml

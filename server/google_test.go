@@ -1,0 +1,488 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/json"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+)
+
+// fakeGoogle signs what Google would. The app talks to it in desktop/google; here we only need its tokens.
+type fakeGoogle struct {
+	*httptest.Server
+	key *rsa.PrivateKey
+}
+
+func newFakeGoogle(t *testing.T) *fakeGoogle {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	ok(t, err)
+	f := &fakeGoogle{key: key}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, map[string]any{"issuer": f.URL, "authorization_endpoint": f.URL, "token_endpoint": f.URL,
+			"jwks_uri": f.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
+	})
+	mux.HandleFunc("GET /keys", func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &f.key.PublicKey, KeyID: "1", Algorithm: "RS256", Use: "sig"}}})
+	})
+	f.Server = httptest.NewServer(mux)
+	t.Cleanup(f.Close)
+	return f
+}
+
+func (f *fakeGoogle) token(key *rsa.PrivateKey, nonce string, is map[string]any) string {
+	said := map[string]any{"iss": f.URL, "aud": "client", "azp": "client", "sub": "1", "nonce": nonce, "email_verified": true,
+		"iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix()}
+	maps.Copy(said, is)
+	signer, _ := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: key, KeyID: "1"}}, nil)
+	token, _ := jwt.Signed(signer).Claims(said).Serialize()
+	return token
+}
+
+var officeProof = sync.OnceValue(func() string { // slow on purpose
+	proof, _ := passwordProof("correct horse battery", "SALT")
+	return proof
+})
+
+// testOffice is a whole server that signs people in with the fake Google. Opening it again is a restart.
+type testOffice struct {
+	*Server
+	t      *testing.T
+	google *fakeGoogle
+	site   *httptest.Server
+	proof  string
+	hungUp chan string
+}
+
+func openOffice(t *testing.T, google *fakeGoogle, store Store, allow, admins []string) *testOffice {
+	t.Helper()
+	config, err := loadConfig("testdata/office.yaml")
+	ok(t, err)
+	config.Google.Allow, config.Admins = allow, admins
+	config.fill()
+	ok(t, config.check())
+	site := httptest.NewUnstartedServer(nil)
+	proof := officeProof()
+	google2, err := newGoogleAuth(google.URL, "http://"+site.Listener.Addr().String()+", https://Office.example.com:443/", "SALT:"+hashOf(proof), []string{"client", "another client of ours"}, allow)
+	ok(t, err)
+	tokens, err := newTokens("0123456789abcdef0123456789abcdef", google2.Grant())
+	ok(t, err)
+	building, err := openBuilding(config, store, google2.Grant())
+	ok(t, err)
+	proxies, err := parseProxies("127.0.0.0/8")
+	ok(t, err)
+	o := &testOffice{t: t, google: google, site: site, proof: proof, hungUp: make(chan string, 9)}
+	o.Server = &Server{config: config, auth: google2, tokens: tokens, building: building, links: map[string]*link{}, mediaKey: "office", mediaSecret: rand.Text(),
+		guesses: newLimiter(limitTries), proxies: proxies, hangUp: func(room, person string) { o.hungUp <- room + " " + person }}
+	site.Config.Handler = routes(o.Server, 1)
+	site.Start()
+	t.Cleanup(site.Close)
+	return o
+}
+
+type answer struct {
+	Status    int
+	Text      string
+	Token     string `json:"token"`
+	Key       string `json:"key"`
+	You       you    `json:"you"`
+	Challenge string `json:"challenge"`
+}
+
+func (o *testOffice) post(path string, body any, from ...string) (a answer) {
+	o.t.Helper()
+	data, _ := json.Marshal(body)
+	req, _ := http.NewRequest("POST", o.site.URL+path, bytes.NewReader(data))
+	if len(from) > 0 {
+		req.Header.Set("X-Forwarded-For", from[0])
+	}
+	response, err := http.DefaultClient.Do(req)
+	ok(o.t, err)
+	defer response.Body.Close()
+	text, _ := io.ReadAll(response.Body)
+	_ = json.Unmarshal(text, &a)
+	a.Status, a.Text = response.StatusCode, strings.TrimSpace(string(text))
+	return a
+}
+
+var appValue = strings.Repeat("ab", 32)
+
+func (o *testOffice) challenge() string {
+	o.t.Helper()
+	got := o.post("/api/google/challenge", map[string]string{})
+	if got.Challenge == "" {
+		o.t.Fatal(got.Text)
+	}
+	return got.Challenge
+}
+
+// login is what the app sends after it was at Google, connected to this address.
+func (o *testOffice) login(address string, is map[string]any) Login {
+	o.t.Helper()
+	challenge := o.challenge()
+	return Login{Challenge: challenge, Value: appValue, Proof: o.proof, IDToken: o.google.token(o.google.key, nonceFor(challenge, address, appValue), is)}
+}
+
+func (o *testOffice) signInAs(is map[string]any, old string) answer {
+	o.t.Helper()
+	login := o.login(o.site.URL, is)
+	login.Token = old
+	return o.post("/api/login", login)
+}
+
+var (
+	alex = map[string]any{"sub": "1", "email": "Alex@gluwa.com", "hd": "gluwa.com", "name": "Alex"}
+	boss = map[string]any{"sub": "2", "email": "boss@gluwa.com", "hd": "gluwa.com", "name": "Boss"}
+)
+
+func TestWhoIsOnTheList(t *testing.T) {
+	for _, c := range []struct {
+		email, domain string
+		verified      bool
+		allow         string
+		in            bool
+	}{
+		{"a@gluwa.com", "gluwa.com", true, "gluwa.com", true},
+		{"a@gluwa.com", "gluwa.com", false, "gluwa.com", false},
+		{"a@gluwa.com", "", true, "gluwa.com", false}, // a personal account with a company address
+		{"a@gluwa.com", "", true, "a@gluwa.com", false},
+		{"a@gluwa.com", "gluwa.com", true, "a@gluwa.com", true},
+		{"b@gluwa.com", "gluwa.com", true, "a@gluwa.com", false},
+		{"a@evilgluwa.com", "evilgluwa.com", true, "gluwa.com", false},
+		{"a@evilgluwa.com", "evilgluwa.com", true, "*.gluwa.com", false},
+		{"a@gluwa.com.evil.com", "gluwa.com.evil.com", true, "gluwa.com", false},
+		{"a@gluwa.com.evil.com", "gluwa.com.evil.com", true, "*.gluwa.com", false},
+		{"a@gluwa.com", "evil.com", true, "gluwa.com", false}, // hd counts, not the address
+		{"a@eu.gluwa.com", "eu.gluwa.com", true, "gluwa.com", false},
+		{"a@eu.gluwa.com", "eu.gluwa.com", true, "*.gluwa.com", true},
+		{"a@x.eu.gluwa.com", "x.eu.gluwa.com", true, "*.gluwa.com", false},
+		{"a@eu.gluwa.com", "eu.gluwa.com", true, "**.gluwa.com", true},
+		{"a@x.eu.gluwa.com", "x.eu.gluwa.com", true, "**.gluwa.com", true},
+		{"a@gluwa.com", "gluwa.com", true, "**.gluwa.com", false},
+		{"a@evilgluwa.com", "evilgluwa.com", true, "**.gluwa.com", false},
+		{"a@gluwa.com", "gluwa.com", true, "*.gluwa.com", false},
+		{"a@gmail.com", "", true, "gmail.com", true},
+		{"a@gmail.com", "", false, "gmail.com", false},
+		{"a@evilgmail.com", "", true, "gmail.com", false},
+		{"a@evilgmail.com", "evilgmail.com", true, "gmail.com", false},
+		{"a@gmail.com", "", true, "gluwa.com", false},
+		{"a@gmail.com", "", true, "a@gmail.com", true},
+		{"b@gmail.com", "", true, "a@gmail.com", false},
+		{"", "gluwa.com", true, "gluwa.com", false},
+	} {
+		in := ownsEmail(c.email, c.verified, c.domain) && onList([]string{c.allow}, Account{Email: c.email, Domain: c.domain})
+		if in != c.in {
+			t.Errorf("%+v", c)
+		}
+	}
+	bad := Config{KeepDesksDays: 1, ChatHistory: 1, KeepChatsDays: 1, Admins: []string{"gluwa.com"}}
+	bad.Google.Allow = []string{"*", "*.com", "**.com", "***.gluwa.com", "@gluwa.com", "gluwa.*", "https://gluwa.com"}
+	if found := len(bad.check().(interface{ Unwrap() []error }).Unwrap()); found != 8 {
+		t.Fatalf("found %d mistakes", found)
+	}
+}
+
+func TestAddresses(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://office.example.com": "https://office.example.com", " https://Office.example.com:443/ ": "https://office.example.com",
+		"http://192.168.1.20:8090": "http://192.168.1.20:8090", "http://a.local:80/office/": "http://a.local/office",
+		"": "", "office.example.com": "", "ftp://a.com": "", "https://a.com/?b": "", "https://a@b.com": "",
+	} {
+		if got, err := cleanAddress(address); got != want || (err == nil) != (want != "") {
+			t.Errorf("%q: %q %v", address, got, err)
+		}
+	}
+}
+
+func TestGoogleSignIn(t *testing.T) {
+	google := newFakeGoogle(t)
+	o := openOffice(t, google, memoryStore{}, []string{"gluwa.com", "gmail.com"}, []string{"boss@gluwa.com"})
+
+	in := o.signInAs(alex, "")
+	if in.Status != 200 || in.You.Email != "alex@gluwa.com" || in.You.Name != "Alex" || in.You.Admin {
+		t.Fatalf("%+v", in)
+	}
+	if strings.Contains(in.Text, "allow") || strings.Contains(in.Text, "boss@") {
+		t.Fatal("tells the list to clients")
+	}
+	if o.post("/api/renew", map[string]string{"token": in.Token}).Status != 200 {
+		t.Fatal("the token does not work")
+	}
+	if got := o.signInAs(map[string]any{"email": "a@gluwa.com", "hd": "gluwa.com", "aud": "another client of ours", "azp": "another client of ours"}, ""); got.Status != 200 {
+		t.Fatalf("our other app: %+v", got)
+	}
+
+	// What must not be in the token.
+	for name, change := range map[string]map[string]any{
+		"audience": {"aud": "evil", "azp": "evil"}, "one of two audiences": {"aud": []string{"client", "evil"}}, "another app": {"azp": "evil"},
+		"no nonce": {"nonce": ""}, "wrong nonce": {"nonce": hashOf("x")}, "issuer": {"iss": "https://evil.com"},
+		"expired": {"exp": time.Now().Add(-time.Hour).Unix()}, "old": {"iat": time.Now().Add(-time.Hour).Unix()}, "from the future": {"iat": time.Now().Add(time.Hour).Unix()},
+		"no hd": {"hd": ""}, "unverified": {"email_verified": false}, "other company": {"hd": "evilgluwa.com"},
+	} {
+		is := maps.Clone(alex)
+		maps.Copy(is, change)
+		if got := o.signInAs(is, ""); got.Status != 401 {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	other, err := rsa.GenerateKey(rand.Reader, 2048)
+	ok(t, err)
+	forged := o.login(o.site.URL, alex)
+	forged.IDToken = google.token(other, nonceFor(forged.Challenge, o.site.URL, appValue), alex)
+	if o.post("/api/login", forged).Status != 401 {
+		t.Error("a forged signature works")
+	}
+
+	// Once, and only with everything that the app has. A wrong passphrase can be typed again.
+	login := o.login(o.site.URL, alex)
+	noValue, otherValue, otherChallenge, wrongPassphrase := login, login, login, login
+	noValue.Value, otherValue.Value, otherChallenge.Challenge, wrongPassphrase.Proof = "", strings.Repeat("cd", 32), o.challenge(), "guess"
+	for _, bad := range []Login{noValue, otherValue, otherChallenge, wrongPassphrase} {
+		if o.post("/api/login", bad).Status != 401 {
+			t.Fatalf("got in with %+v", bad)
+		}
+	}
+	var group sync.WaitGroup
+	var in2 atomic.Int32
+	for range 8 {
+		group.Go(func() {
+			if o.post("/api/login", login).Status == 200 {
+				in2.Add(1)
+			}
+		})
+	}
+	group.Wait()
+	if in2.Load() != 1 {
+		t.Fatalf("one sign-in worked %d times", in2.Load())
+	}
+	late := o.login(o.site.URL, alex)
+	g := o.auth.(*googleAuth)
+	g.mu.Lock()
+	g.challenges[late.Challenge] = time.Now().Add(-time.Second)
+	g.mu.Unlock()
+	if o.post("/api/login", late).Status != 401 {
+		t.Fatal("an old challenge works")
+	}
+	if got := o.post("/api/login", Login{Proof: o.proof}); got.Status != 401 {
+		t.Fatal("the passphrase alone is enough")
+	}
+	// Signing in again keeps the end of the token near; renewing does not move it.
+	who, err := o.tokens.check(in.Token)
+	ok(t, err)
+	who.Expiry = jwt.NewNumericDate(time.Now().Add(time.Hour))
+	short, err := o.tokens.issue(who)
+	ok(t, err)
+	renewed, err := o.tokens.check(o.post("/api/renew", map[string]string{"token": short}).Token)
+	ok(t, err)
+	if !renewed.Expiry.Time().Equal(who.Expiry.Time()) {
+		t.Fatal("renewing goes around Google forever")
+	}
+	// A token from password mode with the same password.
+	others, err := newTokens("0123456789abcdef0123456789abcdef", o.auth.(*googleAuth).passwordAuth.Grant())
+	ok(t, err)
+	foreign, err := others.issue(claims{Claims: jwt.Claims{Subject: "x"}})
+	ok(t, err)
+	if o.post("/api/renew", map[string]string{"token": foreign}).Status == 200 {
+		t.Fatal("a token from password mode works")
+	}
+}
+
+func TestOfficesCannotUseEachOthersSignIns(t *testing.T) {
+	google := newFakeGoogle(t)
+	real := openOffice(t, google, memoryStore{}, []string{"gluwa.com"}, nil)
+	evil := openOffice(t, google, memoryStore{}, []string{"gluwa.com"}, nil)
+
+	// The evil one knows the passphrase, and shows its visitor a challenge of the real one.
+	relayed := real.login(evil.site.URL, alex)
+	if got := real.post("/api/login", relayed); got.Status != 401 || !strings.Contains(got.Text, "OFFICE_URL") {
+		t.Fatalf("%+v", got)
+	}
+	// It also picks the value, or says that it is the real one.
+	challenge := real.challenge()
+	token := google.token(google.key, nonceFor(challenge, evil.site.URL, appValue), alex)
+	for _, value := range []string{appValue, evil.site.URL + "\n" + appValue, hashOf(appValue)} {
+		data, _ := json.Marshal(Login{Challenge: challenge, Value: value, Proof: real.proof, IDToken: token})
+		req, _ := http.NewRequest("POST", real.site.URL+"/api/login", bytes.NewReader(data))
+		req.Host = strings.TrimPrefix(evil.site.URL, "http://")
+		req.Header.Set("Origin", evil.site.URL)
+		req.Header.Set("X-Forwarded-Host", req.Host)
+		response, err := http.DefaultClient.Do(req)
+		ok(t, err)
+		response.Body.Close()
+		if response.StatusCode != 401 {
+			t.Fatalf("relayed with %q", value)
+		}
+	}
+	// A challenge with the address of the real one hidden in it. The app refuses that, too.
+	hidden := challenge + "\n" + real.site.URL
+	if real.post("/api/login", Login{Challenge: hidden, Value: appValue, Proof: real.proof, IDToken: google.token(google.key, nonceFor(hidden, evil.site.URL, appValue), alex)}).Status != 401 {
+		t.Fatal("relayed with a made-up challenge")
+	}
+	// All its own addresses work.
+	if got := real.post("/api/login", real.login("https://office.example.com", alex)); got.Status != 200 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// client is an app that is connected.
+type client struct {
+	*websocket.Conn
+	t        *testing.T
+	id, user string
+}
+
+func (o *testOffice) connect(token, name, computer string) (*client, error) {
+	ctx, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	conn, _, err := websocket.Dial(ctx, strings.Replace(o.site.URL, "http", "ws", 1)+"/api/link", nil)
+	ok(o.t, err)
+	o.t.Cleanup(func() { conn.CloseNow() })
+	conn.SetReadLimit(1 << 20)
+	ok(o.t, wsjson.Write(ctx, conn, map[string]string{"type": "hello", "token": token, "name": name, "computer": computer, "team": "red"}))
+	var welcome welcomeMessage
+	if err := wsjson.Read(ctx, conn, &welcome); err != nil {
+		return nil, err
+	}
+	return &client{conn, o.t, welcome.ID, welcome.User}, nil
+}
+
+// next waits for a message of this type that fits.
+func (c *client) next(kind string, fits func(message map[string]any) bool) map[string]any {
+	c.t.Helper()
+	ctx, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	for {
+		var message map[string]any
+		if err := wsjson.Read(ctx, c.Conn, &message); err != nil {
+			c.t.Fatalf("waiting for %s: %v", kind, err)
+		}
+		if message["type"] == kind && (fits == nil || fits(message)) {
+			return message
+		}
+	}
+}
+
+func (c *client) ended() error {
+	ctx, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	for {
+		if _, _, err := c.Read(ctx); err != nil {
+			return err
+		}
+	}
+}
+
+func (c *client) say(message any) {
+	c.t.Helper()
+	ok(c.t, wsjson.Write(context.Background(), c.Conn, message))
+}
+
+func names(message map[string]any) string {
+	var all []string
+	for _, person := range message["people"].([]any) {
+		all = append(all, person.(map[string]any)["name"].(string))
+	}
+	return strings.Join(all, ", ")
+}
+
+func TestTwoComputersOfOnePerson(t *testing.T) {
+	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"gluwa.com"}, nil)
+	first, second := o.signInAs(alex, ""), o.signInAs(alex, "")
+	laptop, err := o.connect(first.Token, "Alex", "MacBook")
+	ok(t, err)
+	if got := names(laptop.next("state", nil)); got != "Alex" {
+		t.Fatal("alone, but shown as " + got)
+	}
+	desktop, err := o.connect(second.Token, "Alex", "Studio")
+	ok(t, err)
+	if laptop.user != desktop.user || laptop.id == desktop.id {
+		t.Fatalf("%+v %+v", laptop, desktop)
+	}
+	both := laptop.next("state", func(m map[string]any) bool { return len(m["people"].([]any)) == 2 })
+	if got := names(both); !strings.Contains(got, "Alex · MacBook") || !strings.Contains(got, "Alex · Studio") {
+		t.Fatal(got)
+	}
+	if desks := both["desks"].(map[string]any); len(desks) != 1 {
+		t.Fatalf("one person has %d desks", len(desks))
+	}
+	desktop.say(map[string]string{"type": "desk", "place": "blue/desk-1"})
+	moved := laptop.next("state", func(m map[string]any) bool { return m["desks"].(map[string]any)["blue/desk-1"] != nil })
+	for _, person := range moved["people"].([]any) {
+		if person.(map[string]any)["desk"] != "blue/desk-1" {
+			t.Fatal("two desks")
+		}
+	}
+
+	// Both get direct messages, also what the other one wrote.
+	third := o.signInAs(boss, "")
+	other, err := o.connect(third.Token, "Boss", "PC")
+	ok(t, err)
+	channel := directChannel(other.user, laptop.user)
+	other.say(map[string]string{"type": "chat", "channel": channel, "body": "hi"})
+	desktop.next("chat", nil)
+	laptop.next("chat", nil)
+	desktop.say(map[string]string{"type": "chat", "channel": channel, "body": "hello"})
+	fromAlex := func(m map[string]any) bool {
+		return m["messages"].([]any)[0].(map[string]any)["from"] == laptop.user
+	}
+	laptop.next("chat", fromAlex)
+	other.next("chat", fromAlex)
+
+	// The same computer again replaces the window from before, and nobody else.
+	again := o.signInAs(alex, second.Token)
+	window, err := o.connect(again.Token, "Alex", "Studio")
+	ok(t, err)
+	if window.id != desktop.id {
+		t.Fatal("not the same computer")
+	}
+	if websocket.CloseStatus(desktop.ended()) != closedElsewhere {
+		t.Fatal("the older window is still open")
+	}
+	laptop.say(map[string]string{"type": "hallway"})
+	laptop.next("state", func(m map[string]any) bool { return len(m["desks"].(map[string]any)) == 1 }) // Boss
+	window.CloseNow()
+	laptop.next("state", func(m map[string]any) bool {
+		return strings.Contains(names(m), "Alex,") || strings.HasSuffix(names(m), "Alex")
+	})
+}
+
+func TestLeavingTheListEndsAccess(t *testing.T) {
+	google := newFakeGoogle(t)
+	o := openOffice(t, google, memoryStore{}, []string{"gluwa.com", "sam@gmail.com"}, []string{"sam@gmail.com"})
+	sam := o.signInAs(map[string]any{"sub": "3", "email": "sam@gmail.com"}, "")
+	if !sam.You.Admin {
+		t.Fatalf("%+v", sam)
+	}
+	o = openOffice(t, google, memoryStore{}, []string{"gluwa.com", "sam@gmail.com"}, nil)
+	if got := o.post("/api/renew", map[string]string{"token": sam.Token}); got.Status != 200 || got.You.Admin {
+		t.Fatalf("after a restart, without admins: %+v", got)
+	}
+	if o.post("/api/guests", map[string]string{"token": sam.Token, "do": "list"}).Status != 403 {
+		t.Fatal("not an admin anymore")
+	}
+	o = openOffice(t, google, memoryStore{}, []string{"gluwa.com"}, []string{"sam@gmail.com"})
+	if o.post("/api/renew", map[string]string{"token": sam.Token}).Status != 401 {
+		t.Fatal("renewed")
+	}
+	if o.post("/api/guests", map[string]string{"token": sam.Token, "do": "list"}).Status != 401 {
+		t.Fatal("still an admin")
+	}
+	if _, err := o.connect(sam.Token, "Sam", ""); err == nil {
+		t.Fatal("connected")
+	}
+}

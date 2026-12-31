@@ -1,0 +1,62 @@
+<!--
+  Windows installer (WiX v5). Built by packaging/windows/build-msi.ps1, which passes the names from packaging/app.env.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="$(var.AppName)" Manufacturer="$(var.Publisher)" Version="$(var.Version)"
+           UpgradeCode="$(var.UpgradeCode)" Scope="perMachine" Compressed="yes">
+    <!-- 1.2.3-rc.1 and 1.2.3 have the same version for Windows Installer: the later one replaces it. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of $(var.AppName) is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="AppIcon.ico" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+
+    <!-- The windows are WebView2. Windows 11 has it, some Windows 10 computers don't: then Microsoft's own small
+         installer, which is inside this one, downloads it. Without internet the app is still installed. -->
+    <Property Id="WEBVIEW2" Secure="yes">
+      <RegistrySearch Id="WebView2Version" Root="HKLM" Bitness="always32" Type="raw" Name="pv"
+                      Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" />
+    </Property>
+    <Binary Id="WebView2Setup" SourceFile="$(var.WebView2Setup)" />
+    <CustomAction Id="InstallWebView2" BinaryRef="WebView2Setup" ExeCommand="/silent /install"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="InstallWebView2" Before="InstallFinalize"
+              Condition="NOT REMOVE AND (NOT WEBVIEW2 OR WEBVIEW2 = &quot;0.0.0.0&quot;)" />
+    </InstallExecuteSequence>
+    <UI>
+      <ProgressText Action="InstallWebView2" Message="Installing Microsoft WebView2" />
+    </UI>
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="$(var.AppName)">
+        <Component Id="AppExe">
+          <File Id="AppExe" Source="$(var.BinDir)\$(var.AppFile).exe" KeyPath="yes" />
+        </Component>
+        <!-- Links such as invitations open the app. -->
+        <Component Id="Links">
+          <RegistryKey Root="HKLM" Key="Software\Classes\$(var.Scheme)">
+            <RegistryValue Type="string" Value="URL:$(var.AppName)" KeyPath="yes" />
+            <RegistryValue Name="URL Protocol" Type="string" Value="" />
+            <RegistryValue Key="DefaultIcon" Type="string" Value="[INSTALLFOLDER]$(var.AppFile).exe,0" />
+            <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]$(var.AppFile).exe&quot; &quot;%1&quot;" />
+          </RegistryKey>
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut">
+        <Shortcut Id="AppShortcut" Name="$(var.AppName)" Description="$(var.Description)"
+                  Target="[INSTALLFOLDER]$(var.AppFile).exe" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon.ico" />
+        <RegistryValue Root="HKMU" Key="Software\$(var.AppFile)" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="$(var.AppName)" Level="1">
+      <ComponentRef Id="AppExe" />
+      <ComponentRef Id="Links" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

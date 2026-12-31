@@ -1,0 +1,292 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"embed"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed all:client
+var clientFiles embed.FS
+
+//go:embed rail
+var railFiles embed.FS
+
+//go:embed page.js
+var pageScript string
+
+var evalInRail string // see drive.go
+
+// A page asks what is new for it, again and again. Its key is only in its own document, which no other origin can read, so
+// nobody else can ask in its name.
+type page struct {
+	key    string
+	ctx    context.Context // until the page goes away
+	gone   context.CancelFunc
+	mu     sync.Mutex
+	events []event
+	last   map[string]string
+	wake   chan struct{}
+}
+
+type event struct {
+	What  string `json:"what"`
+	Value any    `json:"value"`
+}
+
+func newPage() *page {
+	ctx, gone := context.WithCancel(context.Background())
+	return &page{key: rand.Text(), ctx: ctx, gone: gone, last: map[string]string{}, wake: make(chan struct{}, 1)}
+}
+
+func (p *page) send(what string, value any) {
+	p.mu.Lock()
+	p.events = append(p.events, event{what, value})
+	p.mu.Unlock()
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
+}
+
+// set sends it only if it changed.
+func (p *page) set(what string, value any) {
+	data, _ := json.Marshal(value)
+	if p.last[what] != string(data) {
+		p.last[what] = string(data)
+		p.send(what, value)
+	}
+}
+
+func (p *page) next(ctx context.Context) []event {
+	timeout := time.After(25 * time.Second)
+	for {
+		p.mu.Lock()
+		events := p.events
+		p.events = nil
+		p.mu.Unlock()
+		if len(events) > 0 {
+			return events
+		}
+		select {
+		case <-p.wake:
+		case <-timeout:
+			return []event{}
+		case <-ctx.Done():
+			return []event{}
+		}
+	}
+}
+
+// The site is everything the window can load. The rail is at pageHost, and each office at a port of its own there. That
+// makes it another origin, which cannot reach the others or their storage. Nothing listens at those ports.
+type site struct {
+	*offices
+	coming     map[*office]*page // the nil office is the rail
+	notify     func(o *office, title, body, channel string)
+	google     func(ctx context.Context, nonce string) (idToken string, err error)
+	stopGoogle context.CancelFunc // of the last one that asked
+	railPage   http.Handler
+	clientPage http.Handler
+}
+
+func newSite(s *offices) *site {
+	rail, _ := fs.Sub(railFiles, "rail")
+	client, _ := fs.Sub(clientFiles, "client")
+	return &site{offices: s, coming: map[*office]*page{}, railPage: http.FileServerFS(rail), clientPage: http.FileServerFS(client)}
+}
+
+// from tells which office asks; nil is the rail.
+func (s *site) from(r *http.Request) (o *office, ok bool) {
+	port, isOffice := strings.CutPrefix(r.Host, pageHost+":")
+	if !isOffice {
+		return nil, r.Host == pageHost
+	}
+	id, _ := strconv.Atoi(port)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o = s.find(id)
+	return o, o != nil
+}
+
+func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	o, ok := s.from(r)
+	if !ok || strings.HasPrefix(r.URL.Path, "/wails/") { // Wails' own calls can do much more than the pages need
+		http.NotFound(w, r)
+		return
+	}
+	if driven(w, r) {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	what, isCall := strings.CutPrefix(r.URL.Path, "/shell/")
+	switch {
+	case isCall:
+		if !s.isPageOf(o, r.Header.Get("X-Office")) {
+			http.Error(w, "not allowed", http.StatusForbidden)
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 5<<20))
+		var answer any
+		if err == nil && o == nil {
+			answer, err = s.railCall(r.Context(), what, body)
+		} else if err == nil {
+			answer, err = s.officeCall(r.Context(), o, what, body)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(answer)
+	case r.URL.Path == "/" || r.URL.Path == "":
+		s.start(w, o)
+	case o == nil:
+		s.railPage.ServeHTTP(w, r)
+	default:
+		s.clientPage.ServeHTTP(w, r)
+	}
+}
+
+// isPageOf checks the key. A page takes over from the one before with its first call, as only then it is really there:
+// anybody can ask for a document.
+func (s *site) isPageOf(o *office, key string) bool {
+	if s.pageOf(o).key == key {
+		return true
+	}
+	s.mu.Lock()
+	next := s.coming[o]
+	isNext := next != nil && next.key == key
+	if isNext {
+		delete(s.coming, o)
+	}
+	s.mu.Unlock()
+	if isNext {
+		s.load(o, next)
+	}
+	return isNext
+}
+
+func (s *site) pageOf(o *office) *page {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if o == nil {
+		return s.rail
+	}
+	return o.page
+}
+
+// start gives a page its document, with how to talk to us and what was in its storage: WebKit forgets the storage of frames.
+func (s *site) start(w http.ResponseWriter, o *office) {
+	id, stored := 0, new(bytes.Buffer)
+	document, _ := railFiles.ReadFile("rail/index.html")
+	next := newPage()
+	s.mu.Lock()
+	s.coming[o] = next
+	s.mu.Unlock()
+	if o != nil {
+		document, _ = clientFiles.ReadFile("client/index.html")
+		id = o.ID
+		if data, err := os.ReadFile(s.file(id)); err == nil && json.Valid(data) {
+			json.HTMLEscape(stored, data)
+		}
+	}
+	if stored.Len() == 0 {
+		stored.WriteString("{}")
+	}
+	nonce := rand.Text()
+	script := strings.NewReplacer("OFFICE_ID", strconv.Itoa(id), "OFFICE_KEY", next.key, "STORED", stored.String()).Replace(pageScript)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = strings.NewReplacer(
+		"'nonce-NONCE'", "'nonce-"+nonce+"'"+evalInRail,
+		"<head>", `<head><script nonce="`+nonce+`">`+script+driver+"</script>",
+	).WriteString(w, string(document))
+}
+
+func (s *site) railCall(ctx context.Context, what string, body []byte) (any, error) {
+	var id int
+	if err := json.Unmarshal(body, &id); err != nil {
+		return nil, err
+	}
+	switch what {
+	case "next":
+		return s.pageOf(nil).next(ctx), nil
+	case "add":
+		s.add("")
+	case "show":
+		s.show(id)
+	case "remove":
+		s.remove(id)
+	default:
+		return nil, errors.New("no such call: " + what)
+	}
+	return nil, nil
+}
+
+func (s *site) officeCall(ctx context.Context, o *office, what string, body []byte) (any, error) {
+	switch what {
+	case "next":
+		return s.pageOf(o).next(ctx), nil
+	case "startCall":
+		return s.startCall(o), nil
+	case "callEnded":
+		s.update(o.callEnded)
+	case "report":
+		var status report
+		if err := json.Unmarshal(body, &status); err != nil {
+			return nil, err
+		}
+		s.report(o, status)
+	case "store":
+		var stored map[string]string
+		if err := json.Unmarshal(body, &stored); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.find(o.ID) == o { // and not one that was just removed
+			return nil, writeFile(s.file(o.ID), body)
+		}
+	case "notify":
+		var message struct{ Title, Body, Channel string }
+		if err := json.Unmarshal(body, &message); err != nil {
+			return nil, err
+		}
+		s.notify(o, message.Title, message.Body, message.Channel)
+	case "signInWithGoogle":
+		var nonce string
+		if err := json.Unmarshal(body, &nonce); err != nil {
+			return nil, err
+		}
+		return s.signInWithGoogle(o, nonce)
+	default:
+		return nil, errors.New("no such call: " + what)
+	}
+	return nil, nil
+}
+
+// signInWithGoogle waits for the person in the browser. It stops when anybody asks again, or when the page goes away.
+func (s *site) signInWithGoogle(o *office, nonce string) (string, error) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	s.mu.Lock()
+	if s.stopGoogle != nil {
+		s.stopGoogle()
+	}
+	s.stopGoogle = stop
+	page := o.page
+	s.mu.Unlock()
+	defer context.AfterFunc(page.ctx, stop)()
+	return s.google(ctx, nonce)
+}

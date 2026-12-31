@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleName</key><string>Office</string>
+  <key>CFBundleExecutable</key><string>Office</string>
+  <key>CFBundleIdentifier</key><string>app.office.desktop</string>
+  <key>CFBundleVersion</key><string>1.0.0</string>
+  <key>CFBundleShortVersionString</key><string>1.0.0</string>
+  <key>CFBundleIconFile</key><string>icons</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSCameraUsageDescription</key><string>So people at your meeting spot can see you.</string>
+  <key>NSMicrophoneUsageDescription</key><string>So people at your meeting spot can hear you.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>To reach an office on your own network.</string>
+  <key>NSAppTransportSecurity</key>
+  <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>app.office.desktop</string>
+      <key>CFBundleURLSchemes</key><array><string>office</string></array>
+    </dict>
+  </array>
+</dict>
+</plist>

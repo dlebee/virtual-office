@@ -1,0 +1,186 @@
+import { signal } from '@preact/signals'
+import { Track } from 'livekit-client'
+import { Call } from './call'
+import * as chat from './chat'
+import { desktop } from './desktop'
+import { callSettings } from './devices'
+import { encrypt, saveInside } from './keys'
+import { reacted } from './reactions'
+import { Link, type Who } from './link'
+import { watchPresence } from './presence'
+import type { Session } from './server'
+import type { Offset, Person, State } from './types'
+
+// What is going on in the office we are in, and what we can do there.
+
+export const session = signal<Session | undefined>(undefined)
+/** Our character, and who we are: the same on all our computers. */
+export const me = signal('')
+export const myself = signal('')
+export const state = signal<State | undefined>(undefined)
+export const notice = signal('')
+/** Connected to the office now. */
+export const online = signal(false)
+/** What somebody asks us. */
+export type Ask = { kind: 'invite' | 'ask' | 'propose'; from: string; spot: string; person: string }
+export const asks = signal<Ask[]>([])
+export const answered = (ask: Ask) => { asks.value = asks.value.filter((a) => a !== ask) }
+const asked = (ask: Ask) => { asks.value = [...asks.value.filter((a) => JSON.stringify(a) !== JSON.stringify(ask)), ask].slice(-3) }
+export const microphone = signal(true)
+export const camera = signal(true)
+/** Goes up when something in the call changed. */
+export const callChanges = signal(0)
+
+let link: Link | undefined
+let onWalk: ((person: string, area: string, at: Offset, running: boolean) => void) | undefined
+export const watchWalks = (watch: typeof onWalk) => { onWalk = watch }
+
+export const call = new Call({
+  session: () => session.value!,
+  settings: callSettings,
+  prepare: (room) => {
+    room.on('trackSubscribed', (track) => {
+      if (track.kind === Track.Kind.Audio) document.body.append(track.attach())
+    })
+    room.on('trackUnsubscribed', (track) => {
+      if (track.kind === Track.Kind.Audio) track.detach().forEach((element) => element.remove())
+    })
+    room.on('disconnected', () => {
+      document.querySelectorAll('body > audio').forEach((element) => element.remove())
+      desktop.callEnded()
+    })
+    room.on('encryptionError', () => { notice.value = 'Something in this call could not be decrypted.' })
+  },
+  publish: async (room) => {
+    await onlyCall()
+    await room.localParticipant.setMicrophoneEnabled(microphone.value)
+    await room.localParticipant.setCameraEnabled(camera.value)
+  },
+  changed: () => { callChanges.value++ },
+  failed: (message) => { notice.value = `Call: ${message}` },
+})
+
+/** The desktop app has other offices too, but there is one microphone and one camera. */
+async function onlyCall() {
+  const ended = await desktop.startCall()
+  if (ended.length) notice.value = `You left the meeting in ${ended.join(' and ')}.`
+}
+
+/** Out of the meeting, because of something outside this office. */
+export async function leaveCall(because: string) {
+  if (state.value?.ghost) leaveGhost()
+  else goBack()
+  await call.end()
+  desktop.callEnded()
+  notice.value = `You left the meeting: ${because}.`
+}
+
+let away = false
+let stopWatching: (() => void) | undefined
+
+export function enter(into: Session, who: Who) {
+  session.value = into
+  saveInside(true)
+  notice.value = ''
+  link = new Link(into, who, {
+    welcome: (id, user) => {
+      me.value = id
+      myself.value = user
+      online.value = true
+      if (away) link?.send({ type: 'away', away })
+    },
+    state: (next) => {
+      state.value = next
+      if (notice.value.startsWith('Connection lost')) notice.value = ''
+    },
+    call: (info) => call.go(info),
+    walk: (id, area, at, running) => {
+      // Not a new state: this comes ten times a second, and only a robot moves.
+      const person = state.value?.people.find((p) => p.id === id)
+      if (person) Object.assign(person, { area, at })
+      onWalk?.(id, area, at, running)
+    },
+    invite: (from, spot) => asked({ kind: 'invite', from, spot, person: '' }),
+    ghost: (kind, from, person) => asked({ kind, from, person, spot: '' }),
+    react: reacted,
+    chat: (channel, messages, all) => chat.received(into, myself.value, channel, messages, all),
+    chatClosed: chat.closed,
+    error: (message) => {
+      notice.value = message
+      if (message.startsWith('Connection lost')) online.value = false
+    },
+    end: (reason) => { leave(); notice.value = reason },
+  })
+  stopWatching = watchPresence(() => !!call.room, (now) => {
+    away = now
+    link?.send({ type: 'away', away })
+  })
+}
+
+export function leave() {
+  saveInside(false)
+  online.value = false
+  stopWatching?.()
+  away = false
+  link?.close()
+  link = undefined
+  call.end()
+  chat.closeAll()
+  asks.value = []
+  session.value = state.value = undefined
+  me.value = myself.value = notice.value = ''
+}
+
+const GOING = ['desk', 'spot', 'back', 'hallway', 'open-shared', 'add-spot']
+let onGo: (() => void) | undefined
+export const watchGoing = (watch: typeof onGo) => { onGo = watch }
+
+const send: Link['send'] = (request) => {
+  if (GOING.includes(request.type)) onGo?.()
+  notice.value = ''
+  link?.send(request)
+}
+
+export function go(place: string) {
+  send({ type: place.includes('/desk-') ? 'desk' : 'spot', place })
+}
+export const goBack = () => send({ type: 'back' })
+export const giveUpDesk = () => send({ type: 'hallway' })
+/** At their own desk, and not somewhere around it. */
+export const isAtDesk = (person?: Person) => !!person?.desk && !person.spot && !person.at
+/** Stands up at our desk, or sits down. */
+export function changePosture() {
+  const person = state.value?.people.find((p) => p.id === me.value)
+  if (person && isAtDesk(person)) send({ type: 'posture', standing: !state.value!.desks[person.desk]?.standing })
+}
+export const openShared = () => send({ type: 'open-shared' })
+export const addSpot = (area: string, name: string, size: number, minutes: number) => send({ type: 'add-spot', area, name, size, minutes })
+export const removeSpot = (place: string) => send({ type: 'remove-spot', place })
+export const wear = (look: { avatar: string; color: string }) => send({ type: 'avatar', ...look })
+export const react = (reaction: string) => link?.send({ type: 'react', reaction })
+export const ghost = (what: 'ask' | 'agree' | 'accept', person: string) => send({ type: `ghost-${what}`, person })
+export const leaveGhost = () => send({ type: 'ghost-leave' })
+export const invite = (person: string) => send({ type: 'invite', person })
+
+export function walked(area: string, at: Offset, spot: string, running: boolean) {
+  const person = state.value?.people.find((p) => p.id === me.value)
+  if (person) Object.assign(person, { area, at })
+  link?.send({ type: 'walk', area, at, spot, running })
+}
+
+export async function say(channel: string, text: string) {
+  send({ type: 'chat', channel, body: await encrypt(session.value!.login, channel, myself.value, text) })
+}
+
+export async function toggle(what: typeof microphone) {
+  what.value = !what.value
+  const local = call.room?.localParticipant
+  try {
+    if (local && what.value) await onlyCall()
+    await (what === microphone ? local?.setMicrophoneEnabled(what.value) : local?.setCameraEnabled(what.value))
+  } catch (error) {
+    notice.value = error instanceof Error ? error.message : String(error)
+  }
+}
+
+Object.assign(window, { office: { state, call, me, chats: chat.chats, go } }) // for the test, and to look around in the console

@@ -1,0 +1,123 @@
+// Running, jumping, and sitting or standing at a desk, as the person themselves and somebody else see it.
+import assert from 'node:assert/strict'
+import { arrived, enter, finish, goTo, launch, open, person, signIn, startOffice, stopOffice, tell, until, write } from './setup.mjs'
+
+await finish(async () => {
+  const site = await startOffice(8150)
+  const browser = await launch()
+  const [me, ben] = await Promise.all([open(browser, site), open(browser, site)])
+  await Promise.all([signIn(me), signIn(ben)])
+  await enter(me, 'Me')
+  await enter(ben, 'Ben')
+  await Promise.all([me, ben].map((page) => until(page, 'both are in', () => window.office.state.value.people.length === 2)))
+
+  /** The robot of Me plays this animation, as this page sees it. */
+  const moves = (page, move) => until(page, `Me does ${move}`, (move) => {
+    const robot = window.office.scene.robots.get(window.office.state.value.people.find((p) => p.name === 'Me').id)
+    return robot?.move === move && robot.moves[move]?.getClip().name === move && robot.moves[move].isRunning()
+  }, move)
+  const place = (page) => page.evaluate(() => {
+    const { x, z } = window.office.scene.robots.get(window.office.state.value.people.find((p) => p.name === 'Me').id).root.position
+    return { x, z }
+  })
+  const near = (a, b, why) => assert.ok(Math.hypot(a.x - b.x, a.z - b.z) < 0.3, `${why}: ${JSON.stringify([a, b])}`)
+  await Promise.all([moves(me, 'Idle'), moves(ben, 'Idle')])
+
+  // Walking, and faster with Shift. The speed is measured per picture, so a busy computer does not matter.
+  await me.evaluate(() => {
+    const { scene, me } = window.office
+    const step = scene.driveStep
+    window.speeds = []
+    scene.driveStep = function (delta) {
+      const { position } = this.robots.get(me.value).root
+      const from = position.clone()
+      step.call(this, delta)
+      const far = position.distanceTo(from)
+      if (far > 0 && delta > 0) window.speeds.push(far / delta)
+    }
+  })
+  async function speedOf(move) {
+    await me.evaluate(() => { window.speeds = [] })
+    await me.keyboard.down('KeyA')
+    await Promise.all([moves(me, move), moves(ben, move)])
+    await until(me, 'some steps', () => window.speeds.length >= 5)
+    const speed = await me.evaluate(() => window.speeds.sort((a, b) => a - b)[Math.floor(window.speeds.length / 2)])
+    await me.keyboard.up('KeyA')
+    await Promise.all([moves(me, 'Idle'), moves(ben, 'Idle')])
+    return speed
+  }
+  const start = await place(me)
+  const walking = await speedOf('Walk')
+  await me.keyboard.down('Shift')
+  const running = await speedOf('Run')
+  await me.keyboard.up('Shift')
+  assert.ok(running > walking * 1.3, `running is not faster: ${running} and ${walking}`)
+  assert.ok((await place(me)).x < start.x - 1, 'Me did not get anywhere')
+  await arrived(ben, 'Me')
+  near(await place(ben), await place(me), 'Ben sees Me somewhere else')
+  await speedOf('Walk') // without Shift again
+
+  // Jumping.
+  const before = await place(me)
+  await me.keyboard.press('Space')
+  await Promise.all([moves(me, 'Jump'), moves(ben, 'Jump')])
+  await Promise.all([moves(me, 'Idle'), moves(ben, 'Idle')])
+  near(await place(me), before, 'the jump went somewhere')
+
+  // At a desk people sit, until they want to stand.
+  const desk = 'engineering/desk-1'
+  await goTo(me, desk)
+  await until(ben, 'the desk is taken', (desk) => window.office.state.value.desks[desk]?.name === 'Me', desk)
+  await Promise.all([arrived(me, 'Me'), arrived(ben, 'Me')])
+  await Promise.all([moves(me, 'SitWork'), moves(ben, 'SitWork')])
+  const seat = await place(ben)
+  const stands = (standing) => Promise.all([me, ben].map((page) => until(page, standing ? 'Me stands' : 'Me sits', ([desk, standing]) => !!window.office.state.value.desks[desk].standing === standing, [desk, standing])))
+
+  // Keys that are typed do nothing else.
+  await me.getByRole('button', { name: 'Chat', exact: true }).click()
+  const heard = ben.received.length
+  await me.locator('.chat textarea').pressSequentially('we are free')
+  assert.equal(await me.locator('.chat textarea').inputValue(), 'we are free')
+  await write(me, 'we are free')
+  await tell(me, { type: 'react', reaction: 'wave' }) // the last thing Ben hears
+  await ben.waitForFunction(() => document.querySelector('.card .reaction'))
+  const told = ben.received.slice(heard).map((m) => JSON.parse(m))
+  assert.deepEqual(told.filter((m) => m.type === 'react').map((m) => m.reaction), ['wave'], 'typing a space jumped')
+  assert.ok(!told.some((m) => m.type === 'walk' || m.type === 'state'), 'typing moved Me')
+  assert.equal(await me.locator('.wheel').count(), 0, 'typing opened a wheel')
+  await me.getByRole('button', { name: 'Close chat' }).click()
+
+  await me.keyboard.press('e')
+  await stands(true)
+  await Promise.all([moves(me, 'Work'), moves(ben, 'Work')])
+  near(await place(ben), seat, 'standing up moved Me')
+  await me.getByRole('button', { name: 'Sit down (E)' }).click()
+  await stands(false)
+  await Promise.all([moves(me, 'SitWork'), moves(ben, 'SitWork')])
+  await me.getByRole('button', { name: 'Stand up (E)' }).click()
+  await stands(true)
+
+  // It is about the desk: nothing to choose elsewhere, and still so when they come back.
+  await me.keyboard.press('ArrowUp', { delay: 300 })
+  await me.getByRole('button', { name: 'Sit down (E)' }).waitFor({ state: 'detached' })
+  await until(ben, 'Me stepped away', () => window.office.state.value.people.find((p) => p.name === 'Me').at !== null)
+  await me.getByRole('button', { name: 'Back to my desk' }).click()
+  await until(ben, 'Me is back', () => window.office.state.value.people.find((p) => p.name === 'Me').at === null)
+  await Promise.all([moves(me, 'Work'), moves(ben, 'Work')])
+  await arrived(ben, 'Me')
+  near(await place(ben), seat, 'Me did not get back to the desk')
+
+  // The server restarts.
+  for (const page of [me, ben]) page.leaving = true
+  await stopOffice()
+  const old = [me, ben].map((page) => page.received.length)
+  await startOffice(8150)
+  for (const [i, page] of [me, ben].entries()) {
+    await until(page, 'the connection is back', () => window.officeLink.readyState === 1, null, 30000)
+    while (!page.received.slice(old[i]).some((m) => JSON.parse(m).people?.length === 2)) await page.waitForTimeout(50)
+  }
+  assert.equal((await person(ben, 'Me')).desk, desk)
+  await stands(true)
+  await Promise.all([moves(me, 'Work'), moves(ben, 'Work')])
+  near(await place(ben), seat, 'Me is elsewhere after the restart')
+})

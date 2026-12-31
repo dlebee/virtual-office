@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 400" width="660" height="400">
+  <!-- DMG window background, 660x400 pt. Finder draws the app icon at (180,190) and the Applications
+       folder at (480,190), 128 pt each, on top of this. Their labels land around y=262-282: that part is
+       a plain mid blue, so they read in black (light mode) and white (dark mode). -->
+  <rect width="660" height="400" fill="#eef2fb"/>
+  <rect y="246" width="660" height="154" fill="#6f93d8"/>
+  <path d="M266 190 H386 M370 174 L388 190 L370 206" fill="none" stroke="#6f93d8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="330" y="346" text-anchor="middle" font-family="Helvetica Neue" font-size="19" fill="#fff">Drag APP_NAME into Applications</text>
+</svg>

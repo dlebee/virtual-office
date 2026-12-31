@@ -1,0 +1,3 @@
+# The user's own Mac, see packaging/runner.
+self-hosted-runner:
+  labels: [office-release]

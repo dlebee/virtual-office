@@ -1,0 +1,391 @@
+name: release
+
+# Pushing a tag like v0.2.0 builds, signs and publishes release 0.2.0. Nothing else releases.
+# A tag like v0.2.0-rc.1 makes a pre-release. That one may be unsigned: signing steps skip themselves until their
+# secrets and variables exist. A real release without them stops. How to set it up: packaging/RELEASE.md
+on:
+  push:
+    tags: ['v*']
+
+# Read-only by default; only the Windows job can mint an Azure OIDC token and only publish can write.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Check tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      name: ${{ steps.v.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {fetch-depth: 0, persist-credentials: false}
+      - id: v
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::tag $TAG is not a version like v1.2.3 or v1.2.3-rc.1"; exit 1
+          fi
+          # Only commits already on main are released: a tag pushed on an unreviewed branch is refused.
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::tag $TAG points at $GITHUB_SHA, which is not on main"; exit 1
+          fi
+          source packaging/app.env
+          {
+            echo "version=${TAG#v}"
+            [[ "$TAG" == *-* ]] && echo "prerelease=true" || echo "prerelease=false"
+            echo "name=$APP_NAME"
+          } >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test, build the client
+    runs-on: ubuntu-latest
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - &names
+        name: Read the app's names
+        shell: bash
+        run: sed -nE 's/^([A-Z0-9_]+)="(.*)"$/\1=\2/p' packaging/app.env >> "$GITHUB_ENV"
+      # One Go version for everything: the server's.
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: server/go.mod, cache: false}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: {node-version: 26, package-manager-cache: false}
+
+      - name: Test the server
+        run: cd server && go vet ./... && go test ./...
+      # Here and not in the jobs that sign, so that no npm package runs next to a signing key.
+      - name: Check and build the client
+        run: packaging/build-client.sh "$VERSION"
+      - name: Check that the Windows app compiles
+        run: |
+          cd "$APP_DIR"
+          for arch in amd64 arm64; do GOOS=windows GOARCH=$arch CGO_ENABLED=0 go vet -tags production .; done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client
+          path: |
+            ${{ env.APP_DIR }}/client
+            ${{ env.APP_DIR }}/*.syso
+          if-no-files-found: error
+
+  macos:
+    name: macOS (test, sign + notarize)
+    # The project owner's Mac. It accepts nothing but this job, from a v* tag (it checks that itself), so
+    # don't use the label in any other workflow or rename this file or job.
+    runs-on: office-release
+    needs: [version, test]
+    environment: release # signing secrets live in this environment, readable only by release jobs
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      MACOS_SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
+      AC_TEAM_ID: ${{ vars.AC_TEAM_ID }}
+      # Only says whether signing is configured; the secret itself is passed to the steps that use it.
+      SIGNING: ${{ secrets.MACOS_CERT_P12_BASE64 != '' }}
+      NOTARIZING: ${{ secrets.AC_APPLE_ID != '' && secrets.AC_APP_PASSWORD != '' }}
+    steps:
+      - name: A real release must be signed
+        if: needs.version.outputs.prerelease == 'false' && (env.SIGNING != 'true' || env.NOTARIZING != 'true')
+        run: echo "::error::the macOS signing secrets are missing, see packaging/RELEASE.md"; exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - *names
+      - *go
+      - &client
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: client, path: '${{ env.APP_DIR }}'}
+
+      - run: cd "$APP_DIR" && go vet ./... && go test ./...
+
+      - name: Build universal app
+        env:
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: packaging/macos/build-app.sh "$VERSION" build
+
+      - name: Check the app reports this version
+        run: |
+          got="$("build/$APP_NAME.app/Contents/MacOS/$APP_FILE" -version)"
+          [[ "$got" == *" $VERSION" ]] || { echo "::error::the app says '$got', want version $VERSION"; exit 1; }
+
+      - name: Import Developer ID certificate into a temporary keychain
+        if: env.SIGNING == 'true'
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$RUNNER_TEMP/cert.p12"' EXIT
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$KEYCHAIN_PASSWORD"
+          printf '%s' "$MACOS_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          # Only codesign may use the key without a prompt.
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$MACOS_CERT_PASSWORD" -f pkcs12 -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          existing=()
+          while IFS= read -r k; do
+            k="${k#"${k%%[![:space:]]*}"}"; k="${k#\"}"; k="${k%\"}"
+            [ -n "$k" ] && existing+=("$k")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$KEYCHAIN" ${existing[@]+"${existing[@]}"}
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security find-identity -v -p codesigning "$KEYCHAIN"
+
+      - name: Codesign the app (hardened runtime, camera and microphone)
+        if: env.SIGNING == 'true'
+        run: |
+          set -euo pipefail
+          app="build/$APP_NAME.app"
+          codesign --force --timestamp --options runtime --entitlements packaging/macos/entitlements.plist \
+            --sign "$MACOS_SIGNING_IDENTITY" "$app"
+          codesign --verify --strict --deep --verbose=2 "$app"
+
+      - name: Notarize and staple the app
+        if: env.SIGNING == 'true' && env.NOTARIZING == 'true'
+        env:
+          AC_APPLE_ID: ${{ secrets.AC_APPLE_ID }}
+          AC_APP_PASSWORD: ${{ secrets.AC_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ditto -c -k --keepParent "build/$APP_NAME.app" "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$AC_APPLE_ID" \
+            --password "$AC_APP_PASSWORD" --team-id "$AC_TEAM_ID" --wait --timeout 30m
+          xcrun stapler staple "build/$APP_NAME.app"
+
+      - name: Build DMG
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          packaging/macos/build-dmg.sh "build/$APP_NAME.app" "dist/$APP_FILE-$VERSION-macos-universal.dmg"
+
+      - name: Sign, notarize and staple the DMG
+        if: env.SIGNING == 'true'
+        env:
+          AC_APPLE_ID: ${{ secrets.AC_APPLE_ID }}
+          AC_APP_PASSWORD: ${{ secrets.AC_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          DMG="dist/$APP_FILE-$VERSION-macos-universal.dmg"
+          codesign --force --timestamp --sign "$MACOS_SIGNING_IDENTITY" "$DMG"
+          if [ -n "$AC_APPLE_ID" ] && [ -n "$AC_APP_PASSWORD" ]; then
+            xcrun notarytool submit "$DMG" --apple-id "$AC_APPLE_ID" --password "$AC_APP_PASSWORD" \
+              --team-id "$AC_TEAM_ID" --wait --timeout 30m
+            xcrun stapler staple "$DMG"
+            spctl --assess --type open --context context:primary-signature -vv "$DMG"
+            # The app inside carries its own ticket, so it also opens without internet.
+            xcrun stapler validate "build/$APP_NAME.app"
+            spctl --assess --type execute -vv "build/$APP_NAME.app"
+          fi
+
+      - name: Remove temporary keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: release-macos, path: dist/*, if-no-files-found: error}
+
+  windows:
+    name: Windows (Trusted Signing)
+    runs-on: windows-latest
+    needs: [version, test]
+    environment: release # the Azure federated credential trusts this environment
+    permissions:
+      contents: read
+      id-token: write # Azure OIDC for Trusted Signing
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      AZURE_TRUSTED_SIGNING_ENDPOINT: ${{ vars.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+      AZURE_TRUSTED_SIGNING_ACCOUNT: ${{ vars.AZURE_TRUSTED_SIGNING_ACCOUNT }}
+      AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE: ${{ vars.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE }}
+    steps:
+      - name: A real release must be signed
+        if: needs.version.outputs.prerelease == 'false' && env.AZURE_CLIENT_ID == ''
+        shell: bash
+        run: echo "::error::the AZURE_ variables are missing, see packaging/RELEASE.md"; exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - *names
+      - *go
+      - *client
+
+      - name: Build
+        shell: bash
+        env:
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          ldflags="$(packaging/ldflags.sh "$VERSION")"
+          for arch in amd64 arm64; do
+            # windowsgui: no console window pops up when launched from the Start menu.
+            (cd "$APP_DIR" && GOOS=windows GOARCH=$arch CGO_ENABLED=0 go build -tags production -trimpath \
+              -ldflags "$ldflags -H=windowsgui" -o "../build/$arch/$APP_FILE.exe" .)
+          done
+
+      - name: Azure login (OIDC)
+        if: env.AZURE_CLIENT_ID != ''
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install SignTool and the Trusted Signing dlib
+        if: env.AZURE_CLIENT_ID != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = 'microsoft.artifactsigning.client'; $ver = '1.0.128'
+          $out = Join-Path $env:RUNNER_TEMP 'acs'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $zip = Join-Path $out 'client.zip'
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/$pkg/$ver/$pkg.$ver.nupkg" -OutFile $zip
+          # Pinned: this DLL is loaded into signtool while the Azure signing token is live.
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '74BD7D27E6CE1051409C38D9B46BC8DF0400ECD643D51FFBF2AC00869061E40B') { throw 'Trusted Signing client hash mismatch' }
+          Expand-Archive $zip -DestinationPath (Join-Path $out 'pkg') -Force
+          $dlib = Get-ChildItem (Join-Path $out 'pkg') -Filter Azure.CodeSigning.Dlib.dll -Recurse |
+            Where-Object { $_.Directory.Name -eq 'x64' } | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $dlib) { throw 'Azure.CodeSigning.Dlib.dll (x64) not found' }
+          $meta = Join-Path $out 'metadata.json'
+          @{ Endpoint = $env:AZURE_TRUSTED_SIGNING_ENDPOINT.TrimEnd('/'); CodeSigningAccountName = $env:AZURE_TRUSTED_SIGNING_ACCOUNT;
+             CertificateProfileName = $env:AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE } | ConvertTo-Json | Set-Content $meta -Encoding utf8
+          $signtool = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Filter signtool.exe -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          "ACS_DLIB=$dlib", "ACS_METADATA=$meta", "SIGNTOOL=$signtool" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Sign executables
+        if: env.AZURE_CLIENT_ID != ''
+        shell: pwsh
+        run: |
+          foreach ($arch in 'amd64', 'arm64') { & ./packaging/windows/sign-file.ps1 "build/$arch/$env:APP_FILE.exe" }
+
+      - name: Build MSIs
+        shell: pwsh
+        run: |
+          foreach ($pair in @(@('amd64', 'x64'), @('arm64', 'arm64'))) {
+            & ./packaging/windows/build-msi.ps1 -Version $env:VERSION -Arch $pair[1] -BinDir "build/$($pair[0])" `
+              -Out "dist/$env:APP_FILE-$env:VERSION-windows-$($pair[1]).msi"
+          }
+
+      - name: Sign MSIs
+        if: env.AZURE_CLIENT_ID != ''
+        shell: pwsh
+        run: |
+          foreach ($msi in Get-ChildItem dist -Filter *.msi) { & ./packaging/windows/sign-file.ps1 $msi.FullName }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: release-windows, path: dist/*, if-no-files-found: error}
+
+  server:
+    name: Server (Linux)
+    runs-on: ubuntu-latest
+    needs: [version, test]
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - *go
+      - name: Build and package
+        run: |
+          set -euo pipefail
+          dir="office-server-$VERSION-linux-amd64"
+          mkdir -p dist "build/$dir"
+          (cd server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "../build/$dir/office" .)
+          # Not office.yaml: that one has the names and email addresses of a real office.
+          cp server/.env.example "build/$dir/"
+          tar -C build -czf "dist/$dir.tar.gz" "$dir"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: release-server, path: dist/*, if-no-files-found: error}
+
+  linux:
+    name: Linux app (${{ matrix.arch }})
+    # Off until the repository variable LINUX_APP is on: WebKitGTK in Ubuntu and Debian comes without WebRTC, so the
+    # app would have no calls there. If this job fails, the release comes without the Linux app.
+    if: vars.LINUX_APP == 'on'
+    # The oldest Ubuntu whose GTK is new enough for Wails. The package also runs on later ones and on Debian 13.
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40 # publishing waits for this job
+    needs: [version, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - *names
+      - *go
+      - *client
+      - name: Install what the build needs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends gcc pkg-config libgtk-4-dev libwebkitgtk-6.0-dev dpkg-dev desktop-file-utils
+      - name: Build the package
+        env:
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: packaging/linux/build-deb.sh "$VERSION" dist
+      # In containers nothing is installed yet, so a missing dependency shows.
+      - name: Install and start it on clean systems
+        run: |
+          for image in ubuntu:24.04 ubuntu:26.04 debian:13; do
+            docker run --rm --privileged -v "$PWD:/office:ro" "$image" \
+              /office/packaging/linux/test-deb.sh "/office/dist/$APP_FILE-$VERSION-linux-$ARCH.deb"
+          done
+      # Containers don't have Ubuntu's rule against sandboxes. This computer has.
+      - name: Install and start it on this computer
+        run: |
+          [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1 ] || echo "::warning::this computer allows every sandbox, so the AppArmor profile was not tested"
+          sudo packaging/linux/test-deb.sh "dist/$APP_FILE-$VERSION-linux-$ARCH.deb"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: 'release-linux-${{ matrix.arch }}', path: dist/*, if-no-files-found: error}
+
+  publish:
+    name: Publish release
+    runs-on: ubuntu-latest
+    needs: [version, macos, windows, server, linux]
+    # The Linux app may be missing, everything else has to be there.
+    if: >-
+      !cancelled() && needs.version.result == 'success' && needs.macos.result == 'success' &&
+      needs.windows.result == 'success' && needs.server.result == 'success'
+    permissions:
+      contents: write # create the release and upload its files
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {pattern: release-*, path: dist, merge-multiple: true}
+      - name: Checksums
+        run: cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ needs.version.outputs.name }} ${{ needs.version.outputs.version }}
+          prerelease: ${{ needs.version.outputs.prerelease }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: dist/*

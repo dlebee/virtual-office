@@ -1,0 +1,139 @@
+// Walking with the keys, and choosing a microphone.
+import assert from 'node:assert/strict'
+import { arrived, at, enter, finish, goTo, launch, open, person, showMap, signIn, silent, startOffice, until } from './setup.mjs'
+
+await finish(async () => {
+  const site = await startOffice(8110)
+  const browser = await launch()
+  const [me, ben] = await Promise.all([open(browser, site), open(browser, site)])
+  await Promise.all([signIn(me), signIn(ben)])
+  await Promise.all([enter(me, 'Me'), enter(ben, 'Ben')])
+  await until(ben, 'both are in', () => window.office.state.value.people.length === 2)
+  const plan = await me.evaluate(() => window.office.plan)
+
+  const where = (page, name) => page.evaluate((name) => {
+    const { state, plan, scene } = window.office
+    const p = state.value.people.find((o) => o.name === name)
+    const a = plan.areas.find((o) => o.id === p.area)
+    const { x, z } = p.at ? { x: a.anchor.x + p.at.x, z: a.anchor.z + p.at.z } : scene.robots.get(p.id).root.position
+    return { x, z, area: p.area, spot: p.spot }
+  }, name)
+  // Holds a key until we are there, or no longer get closer. The page itself lets go of it, in the picture where we
+  // get there, so a busy computer does not walk us too far.
+  async function walk(page, name, axis, goal) {
+    const now = await where(page, name)
+    if (Math.abs(goal - now[axis]) < 0.4) return now
+    const key = axis === 'x' ? (goal > now.x ? 'KeyD' : 'KeyA') : goal > now.z ? 'KeyS' : 'ArrowUp'
+    await page.evaluate(([axis, goal, key]) => {
+      const { scene, me } = window.office
+      const at = () => scene.robots.get(me.value).root.position[axis]
+      const side = Math.sign(goal - at())
+      let [best, idle] = [Infinity, 0]
+      window.walking = true
+      scene.driveStep = function (delta) {
+        Object.getPrototypeOf(this).driveStep.call(this, delta)
+        if (!this.held.has(key)) return
+        const left = (goal - at()) * side
+        idle++
+        if (left < best - 0.02) [best, idle] = [left, 0]
+        if (left > 0.4 && idle < 15) return
+        window.dispatchEvent(new KeyboardEvent('keyup', { code: key }))
+        delete this.driveStep
+        window.walking = false
+      }
+    }, [axis, goal, key])
+    await page.keyboard.down(key)
+    await until(page, `${name} walks`, () => !window.walking)
+    await page.keyboard.up(key)
+    await until(page, 'the last steps are told', () => window.office.scene.settled)
+    return where(page, name)
+  }
+  const across = (x) => walk(me, 'Me', 'x', x)
+  const along = (z) => walk(me, 'Me', 'z', z)
+
+  // A desk is in the way, and every office is open.
+  const desk = plan.desks.find((d) => d.id === 'engineering/desk-1')
+  const office = plan.areas.find((a) => a.id === 'engineering')
+  await goTo(me, desk.id)
+  await until(me, 'the desk is mine', (id) => window.office.state.value.people.find((p) => p.name === 'Me').desk === id, desk.id)
+  await arrived(me, 'Me')
+  const sat = await where(me, 'Me')
+  const stopped = await along(desk.z + 3)
+  assert.ok(stopped.z < desk.z - 0.8 && stopped.z >= sat.z - 0.1, `walked through the desk: ${JSON.stringify({ sat, stopped, desk })}`)
+  assert.equal(stopped.area, 'engineering')
+  const outside = await along(office.z - office.d / 2 - 1.5)
+  assert.equal(outside.area, 'hall', `did not get out of the office: ${JSON.stringify(outside)}`)
+  await until(ben, 'Ben sees me outside', () => window.office.state.value.people.find((p) => p.name === 'Me').area === 'hall')
+  const inside = await along(sat.z)
+  assert.equal(inside.area, 'engineering', `did not get back into the office: ${JSON.stringify(inside)}`)
+  await until(ben, 'Ben sees me inside', () => window.office.state.value.people.find((p) => p.name === 'Me').area === 'engineering')
+  await silent(me, 'Me in an office')
+
+  // Crossing a meeting spot joins nobody; stopping on one does.
+  const [first, second, third, fourth] = plan.spots.filter((s) => s.id.startsWith('hall/'))
+  await goTo(me, first.id)
+  await at(me, 'Me', first.id)
+  await arrived(me, 'Me')
+  await until(me, 'the microphone is on at a meeting spot', () => window.office.call.room?.localParticipant.isMicrophoneEnabled)
+  await showMap(me)
+  const before = ben.received.length
+  await across(first.x - first.r - 1) // whoever stops inside the circle sits down again
+  const beside = await along(1.25)
+  const ended = await across(third.x - 0.2)
+  assert.ok(Math.hypot(ended.x - third.x, ended.z - third.z) < third.r, `did not get to the spot: ${JSON.stringify({ beside, ended, third })}`)
+  await at(me, 'Me', third.id)
+  const spots = ben.received.slice(before).map((m) => JSON.parse(m)).filter((m) => m.type === 'state').map((m) => m.people.find((p) => p.name === 'Me').spot)
+  assert.ok(!spots.includes(second.id), 'walking across a meeting spot joined it')
+  assert.ok(spots.includes(''), 'stepping off did not leave the spot')
+  await at(ben, 'Me', third.id)
+  assert.deepEqual((await person(ben, 'Me')).at, (await person(me, 'Me')).at, 'Ben sees me somewhere else')
+  await showMap(me)
+  await until(me, 'the microphone is on again', () => window.office.call.room?.localParticipant.isMicrophoneEnabled)
+  await me.screenshot({ path: 'test/walking.png' })
+
+  // Nobody walks through somebody else.
+  await goTo(ben, fourth.id)
+  await at(ben, 'Ben', fourth.id)
+  await arrived(ben, 'Ben')
+  await showMap(ben)
+  await walk(ben, 'Ben', 'x', fourth.x - fourth.r - 2)
+  await at(me, 'Ben', '')
+  await silent(ben, 'Ben beside the spot')
+  await arrived(me, 'Ben')
+  const other = await where(ben, 'Ben')
+  await across(third.x - third.r - 1)
+  await along(1.25) // around the table
+  await across(other.x - 2.5)
+  await along(other.z)
+  const blocked = await across(other.x + 3)
+  assert.ok(blocked.x > other.x - 1.6 && blocked.x < other.x - 0.5, `walked through Ben: ${JSON.stringify({ other, blocked })}`)
+  await silent(me, 'Me beside the spot')
+
+  // Another microphone, at once and in the next call.
+  await goTo(me, second.id)
+  const uses = (id) => until(me, `the microphone is ${id}`, (id) => window.office.call.room?.localParticipant.getTrackPublication('microphone')?.track?.mediaStreamTrack.getSettings().deviceId === id, id)
+  const used = () => me.evaluate(() => window.office.call.room?.localParticipant.getTrackPublication('microphone')?.track?.mediaStreamTrack.getSettings().deviceId)
+  await until(me, 'the microphone is on', () => window.office.call.room?.localParticipant.isMicrophoneEnabled)
+  await me.getByRole('button', { name: 'Choose microphone' }).click()
+  await until(me, 'devices are listed', () => document.querySelectorAll('[role=radio]').length > 1)
+  const choice = me.getByRole('radio').last()
+  const wanted = await choice.getAttribute('data-device')
+  assert.notEqual(await used(), wanted)
+  await me.screenshot({ path: 'test/devices.png' })
+  await choice.click()
+  await uses(wanted)
+  await me.getByRole('button', { name: 'Sound' }).click()
+  await me.getByRole('dialog', { name: 'Sound' }).getByRole('radio').first().click()
+
+  await me.getByRole('button', { name: 'Mute', exact: true }).click()
+  await until(me, 'muted', () => window.office.call.room.localParticipant.isMicrophoneEnabled === false)
+  await me.getByRole('button', { name: 'Unmute' }).click()
+  await until(me, 'unmuted', () => window.office.call.room.localParticipant.isMicrophoneEnabled)
+
+  await goTo(me, first.id)
+  await until(me, 'the next call starts', (id) => window.office.call.room?.name === id && window.office.call.room.localParticipant.isMicrophoneEnabled, first.id)
+  await uses(wanted)
+  me.leaving = true
+  await me.getByRole('button', { name: 'Leave the office' }).click()
+  await me.getByRole('button', { name: 'Continue' }).or(me.getByRole('button', { name: 'Walk in' })).waitFor()
+})

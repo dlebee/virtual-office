@@ -1,0 +1,219 @@
+// Signing in with Google, guests, and one person at several computers. A fake Google runs here. Both the server and the
+// part of the desktop app that talks to Google are the real ones, built to believe it.
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { createHash, createSign, generateKeyPairSync, randomBytes } from 'node:crypto'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { finish, folder, goTo, launch, live, open as bare, PASSWORD, startOffice, steady, stopOffice, until } from './setup.mjs'
+
+const PORT = 8170
+const OFFICE = `http://127.0.0.1:${PORT}`
+const FAKE = `http://127.0.0.1:${PORT + 5}`
+const app = join(folder, 'app')
+
+function build() {
+  for (const part of ['google', 'signin']) mkdirSync(join(app, part), { recursive: true })
+  writeFileSync(join(app, 'go.mod'), 'module office/desktop\n\ngo 1.26.0\n')
+  copyFileSync('../desktop/google/google.go', join(app, 'google/google.go'))
+  copyFileSync('test/signin/fake.go', join(app, 'google/fake.go'))
+  copyFileSync('test/signin/main.go', join(app, 'signin/main.go'))
+  execFileSync('go', ['build', '-o', 'sign-in', './signin'], { cwd: app, stdio: 'inherit' })
+  const config = readFileSync('../server/office.yaml', 'utf8').replace(/^(admins|google):.*\n(^[ \t]+.*\n)*/gm, '')
+  writeFileSync(join(folder, 'google.yaml'), `${config}\nadmins: [boss@gluwa.com]\ngoogle:\n  allow: [gluwa.com, "*.gluwa.com"]\n  clients: [client]\n`)
+}
+
+const ACCOUNTS = {
+  Alex: { sub: '1', email: 'alex@gluwa.com', hd: 'gluwa.com', name: 'Alex' },
+  Boss: { sub: '2', email: 'boss@gluwa.com', hd: 'gluwa.com', name: 'Boss' },
+  Evil: { sub: '3', email: 'eve@evilgluwa.com', hd: 'evilgluwa.com', name: 'Eve' },
+}
+const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64url')
+const codes = new Map()
+const fake = createServer(async (req, res) => {
+  const url = new URL(req.url, FAKE)
+  const json = (x, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(x)) }
+  if (url.pathname === '/.well-known/openid-configuration') return json({ issuer: FAKE, authorization_endpoint: `${FAKE}/auth`, token_endpoint: `${FAKE}/token`, jwks_uri: `${FAKE}/keys`, id_token_signing_alg_values_supported: ['RS256'] })
+  if (url.pathname === '/keys') return json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: '1', alg: 'RS256', use: 'sig' }] })
+  if (url.pathname === '/auth') {
+    res.writeHead(200, { 'content-type': 'text/html' })
+    return res.end('<h1>Fake Google</h1>' + Object.keys(ACCOUNTS).map((who) => {
+      const code = randomBytes(9).toString('hex')
+      codes.set(code, { who, q: url.searchParams })
+      return `<p><a href="${url.searchParams.get('redirect_uri')}?${new URLSearchParams({ code, state: url.searchParams.get('state') })}">${who}</a>`
+    }).join(''))
+  }
+  if (url.pathname === '/token') {
+    let body = ''
+    for await (const part of req) body += part
+    const form = new URLSearchParams(body)
+    const { who, q } = codes.get(form.get('code')) ?? {}
+    codes.delete(form.get('code'))
+    if (!who || createHash('sha256').update(form.get('code_verifier')).digest('base64url') !== q.get('code_challenge')) return json({ error: 'invalid_grant' }, 400)
+    const now = Math.floor(Date.now() / 1000)
+    const text = `${b64({ alg: 'RS256', kid: '1' })}.${b64({ iss: FAKE, aud: 'client', azp: 'client', nonce: q.get('nonce'), iat: now, exp: now + 3600, email_verified: true, ...ACCOUNTS[who] })}`
+    return json({ access_token: 'x', token_type: 'Bearer', id_token: `${text}.${createSign('RSA-SHA256').update(text).sign(privateKey).toString('base64url')}` })
+  }
+  res.writeHead(404); res.end()
+})
+await new Promise((r) => fake.listen(PORT + 5, '127.0.0.1', r))
+
+const shot = (page, name) => page.screenshot({ path: `test/signin-${name}.png` })
+// The desktop app, with its real Go part for Google.
+async function open(browser, url, link = '') {
+  const page = await bare(browser, 'about:blank')
+  await page.exposeFunction('goSignIn', async (nonce) => {
+    const child = spawn(join(app, 'sign-in'), [nonce], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, OFFICE_FAKE_GOOGLE: FAKE } })
+    for await (const line of createInterface({ input: child.stdout })) {
+      const [what, ...rest] = line.split(' ')
+      if (what === 'OPEN') { const tab = await page.context().newPage(); await tab.goto(rest.join(' ')) }
+      if (what === 'TOKEN') return { token: rest[0] }
+      if (what === 'ERROR') return { error: rest.join(' ') }
+    }
+  })
+  await page.addInitScript((link) => {
+    window.desktop = { report() {}, notify() {}, startCall: async () => [], callEnded() {}, onHere(a) { a({ shown: true, looking: true }) }, onOpen() {}, onEndCall() {},
+      signInWithGoogle: async (nonce) => { const { token, error } = await window.goSignIn(nonce); if (error) throw new Error(error); return token },
+      onJoin(a) { if (link && !localStorage.getItem('gave')) { localStorage.setItem('gave', '1'); a(link) } } }
+  }, link)
+  await page.goto(url)
+  return page
+}
+const toBrowser = async (page, who, button = 'Sign in with Google') => {
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('button', { name: button }).click()])
+  await tab.getByRole('link', { name: who }).click()
+  await tab.getByText('You can go back to the app.').waitFor()
+  return tab
+}
+async function google(page, who) {
+  const tab = await toBrowser(page, who)
+  await page.getByLabel('Office passphrase').fill(PASSWORD)
+  return tab
+}
+const walkIn = async (page, computer) => {
+  if (computer) await page.locator('input[name=computer]').fill(computer)
+  await page.getByRole('button', { name: 'Walk in' }).click()
+  await page.getByRole('button', { name: 'Leave the office' }).waitFor()
+}
+const start = async (page) => page.getByRole('button', { name: 'Continue' }).click()
+
+await finish(async () => {
+  build()
+  const SITE = await startOffice(PORT, { tags: 'fakegoogle', env: { OFFICE_CONFIG: join(folder, 'google.yaml'), OFFICE_AUTH: 'google', OFFICE_URL: OFFICE, OFFICE_FAKE_GOOGLE: FAKE } })
+  const browser = await launch()
+  const boss = await open(browser, SITE)
+  await shot(boss, '01-door')
+  await start(boss)
+  await boss.getByRole('button', { name: 'Sign in with Google' }).waitFor(); await shot(boss, '02-google')
+  boss.leaving = true
+  const no = await toBrowser(boss, 'Evil'); await shot(no, '04-back-to-app')
+  await boss.getByLabel('Office passphrase').fill(PASSWORD); await boss.getByRole('button', { name: 'Continue' }).click()
+  await boss.getByText('evilgluwa.com) is not on the list').waitFor(); await shot(boss, '03-refused')
+  // wrong passphrase, then the right one, with the same sign-in
+  await toBrowser(boss, 'Boss', 'Sign in with Google again')
+  await boss.getByLabel('Office passphrase').fill('wrong one')
+  await boss.getByRole('button', { name: 'Continue' }).click()
+  await boss.getByText('that is not the office passphrase').waitFor(); await shot(boss, '05-passphrase')
+  boss.leaving = false
+  await boss.getByLabel('Office passphrase').fill(PASSWORD)
+  await boss.getByRole('button', { name: 'Continue' }).click()
+  await boss.locator('input[name=computer]').waitFor(); assert.equal(await boss.getByLabel('Your name').inputValue(), 'Boss')
+  await shot(boss, '06-computer-name')
+  await walkIn(boss, 'PC')
+
+  // Alex with two computers
+  const mac = await open(browser, SITE); await start(mac); await google(mac, 'Alex'); await mac.getByRole('button', { name: 'Continue' }).click()
+  await mac.locator('input[name=computer]').waitFor(); await mac.getByLabel('Your team').selectOption('product'); await walkIn(mac, 'MacBook')
+  const studio = await open(browser, SITE); await start(studio); await google(studio, 'Alex'); await studio.getByRole('button', { name: 'Continue' }).click()
+  await studio.locator('input[name=computer]').waitFor(); await walkIn(studio, 'Studio')
+  await until(boss, 'two of Alex', () => window.office.state.value.people.filter((p) => p.name.startsWith('Alex · ')).length === 2)
+  assert.equal(await boss.evaluate(() => Object.keys(window.office.state.value.desks).length), 1)
+  await steady(studio); await shot(studio, '07-two-computers')
+  // direct message reaches both
+  await boss.locator('[data-person="Alex · MacBook"]').click()
+  await boss.getByRole('menuitem', { name: /^Message/ }).click()
+  await boss.locator('.chat textarea').fill('Hello both'); await boss.locator('.chat textarea').press('Enter')
+  for (const p of [mac, studio]) { await p.getByRole('button', { name: /^Chat, 1 new/ }).click(); await p.locator('.message', { hasText: 'Hello both' }).waitFor() }
+  await studio.locator('.chat textarea').fill('From my Studio'); await studio.locator('.chat textarea').press('Enter')
+  await mac.locator('.message.mine', { hasText: 'From my Studio' }).waitFor()
+  await boss.locator('.message', { hasText: 'From my Studio' }).waitFor(); await shot(boss, '08-direct-message')
+  assert.equal(await mac.getByRole('button', { name: 'Guests' }).count(), 0)
+  await boss.getByRole('button', { name: 'Close chat' }).click()
+
+  // Coming back: no passphrase, no Google
+  studio.leaving = true; await studio.reload(); studio.leaving = false
+  await until(boss, 'Studio is back by itself', () => window.office.state.value.people.some((p) => p.name === 'Alex · Studio'))
+  await studio.getByRole('button', { name: 'Leave the office' }).waitFor()
+
+  // The month is over: Google again, but not the passphrase
+  studio.leaving = true
+  await studio.evaluate(() => { const l = JSON.parse(localStorage.getItem('office.login')); localStorage.setItem('office.login', JSON.stringify({ ...l, token: 'old' })) })
+  await studio.reload()
+  await studio.getByText('sign in again').waitFor(); studio.leaving = false
+  await toBrowser(studio, 'Alex'); await studio.locator('input[name=computer]').waitFor(); await walkIn(studio)
+
+  // A guest
+  await boss.getByRole('button', { name: 'Guests' }).click()
+  await boss.locator('input[name=guest]').fill('Sam')
+  await boss.getByRole('button', { name: 'Invite', exact: true }).click()
+  await boss.locator('.once').waitFor(); await shot(boss, '09-invitation')
+  const link = await boss.locator('.once code').first().textContent(); const code = await boss.locator('.once .code').textContent()
+  assert.match(code, /^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$/)
+  const everything = [...boss.sent, ...boss.received].join()
+  assert.ok(!everything.includes(code) && !everything.includes(link.split('#')[1]))
+  await boss.getByRole('button', { name: 'Done' }).click()
+  const web = await (await browser.newContext()).newPage()
+  const csp = []; web.on('console', (m) => csp.push(m.text()))
+  await web.goto(link); await shot(web, '10-join-page')
+  const appLink = await web.getByRole('link', { name: 'Open the app' }).getAttribute('href')
+  assert.match(appLink, /^office:\/\/join\/guest-[0-9a-f]{32}\?server=http%3A%2F%2F127\.0\.0\.1%3A8170#/); assert.deepEqual(csp, [])
+
+  // through the shell, like the desktop app
+  const guest = await open(browser, SITE.split('?')[0], appLink)
+  await guest.getByText('You are invited to Our office').waitFor(); await shot(guest, '11-guest-code')
+  guest.leaving = true
+  await guest.getByLabel('Code').fill('2222-2222'); await guest.getByLabel('Your full name').fill('Sam')
+  assert.equal(await guest.locator('input[name=name]').evaluate((i) => i.checkValidity()), false, 'a first name is not enough')
+  await guest.getByLabel('Your full name').fill('Sam Miller'); await guest.getByRole('button', { name: 'Join' }).click(); await guest.getByText('4 more tries').waitFor()
+  guest.leaving = false
+  await guest.getByLabel('Code').fill(code.toLowerCase().replace('-', ' ')); await guest.getByRole('button', { name: 'Join' }).click()
+  await guest.getByText('Sam Miller (guest)').waitFor(); await shot(guest, '12-guest-in')
+  await guest.getByRole('button', { name: 'Walk in' }).click(); await guest.getByRole('button', { name: 'Leave the office' }).waitFor()
+
+  // second use, by pasting the web link
+  const second = await open(browser, SITE); second.leaving = true
+  await second.getByLabel('Server').fill(link); await second.getByText('You are invited to').waitFor()
+  await second.getByLabel('Code').fill(code); await second.getByLabel('Your full name').fill('Eve Adams'); await second.getByRole('button', { name: 'Join' }).click(); await second.getByText('was used already').waitFor(); await shot(second, '13-used')
+
+  // reading and calls work with the key the guest got
+  await boss.getByRole('button', { name: 'Close', exact: true }).click()
+  await boss.locator('[data-person="Sam Miller (guest)"]').click(); await boss.getByRole('menuitem', { name: /^Message/ }).click()
+  await boss.locator('.chat textarea').fill('Welcome Sam'); await boss.locator('.chat textarea').press('Enter')
+  await guest.getByRole('button', { name: /^Chat, 1 new/ }).click(); await guest.locator('.message', { hasText: 'Welcome Sam' }).waitFor()
+  await goTo(boss, 'hall/spot-1'); await goTo(guest, 'hall/spot-1')
+  await live(boss, 'Sam Miller (guest)'); await live(guest, 'Boss'); await shot(boss, '14-call')
+
+  // Cloudflare drops the connection for a moment
+  guest.leaving = true
+  await guest.evaluate(() => window.officeLink.close())
+  await until(guest, 'guest is back', () => window.office.state.value && window.officeLink.readyState === 1 && window.office.state.value.people.some((p) => p.id === window.office.me.value))
+  await goTo(guest, 'hall/spot-1'); await live(boss, 'Sam Miller (guest)')
+
+  await boss.getByRole('button', { name: 'Guests' }).click(); await boss.locator('[data-guest=Sam]', { hasText: 'joined as Sam Miller' }).waitFor(); await shot(boss, '15-guest-list')
+  await boss.evaluate(() => { const r = window.office.call.room; window.gone = []; r.on('participantDisconnected', (p) => window.gone.push(p.identity)) })
+  const at = Date.now()
+  await boss.getByRole('button', { name: 'Remove Sam' }).click()
+  await until(boss, 'Sam is out of the call', () => window.gone.length === 1 && window.office.call.room.remoteParticipants.size === 0)
+  assert.ok(Date.now() - at < 5000, 'a removed guest stayed in the call')
+  await guest.getByText('your visit is over').waitFor(); await shot(guest, '16-visit-over')
+  assert.equal(await guest.evaluate(() => localStorage.getItem('office.login')), null)
+
+  // restart: everybody else comes back by themselves
+  for (const p of [boss, mac, studio]) p.leaving = true
+  await stopOffice(); await startOffice(PORT)
+  await until(boss, 'back after a restart', () => window.office.state.value?.people.length === 3, null, 30000)
+  second.leaving = guest.leaving = true
+}).finally(() => { fake.close(); fake.closeAllConnections() })

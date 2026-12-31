@@ -1,0 +1,351 @@
+import { Armchair, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { looksOf } from './avatars'
+import { directChannel, show, shown, unread, unreadCount } from './chat'
+import { ChatPanel } from './chat-panel'
+import { DeviceMenu, IconButton, Popup } from './controls'
+import { onScreen } from './desktop'
+import type { Kind } from './devices'
+import { profile, saveProfile } from './door'
+import { Face, LookPicker } from './face'
+import { GuestList } from './guests'
+import { Card, MeetingGrid } from './meeting'
+import { addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, me, microphone, notice, myself, openShared, removeSpot, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
+import { areaName, fromOffset, layOut, type Plan, sizeName, spotName, standing } from './plan'
+import { JUMP, keys, watchReactions } from './reactions'
+import { Scene, type Sign } from './scene'
+import type { Session } from './server'
+import { type Action, ReactionWheel, Wheel } from './wheel'
+import { areaOf, type Config, type ExtraSpot, type Person } from './types'
+
+const KEEP: [number, string][] = [[15, '15 minutes'], [60, '1 hour'], [480, '8 hours'], [1440, '1 day'], [10080, '1 week']]
+const clock = new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+
+function AddMeeting({ config, areas, here, close }: { config: Config; areas: string[]; here: string; close: () => void }) {
+  const [name, setName] = useState('')
+  const [area, setArea] = useState(areas.includes(here) ? here : 'hall')
+  const [size, setSize] = useState(2)
+  const [minutes, setMinutes] = useState(60)
+  return (
+    <Popup label="Add a meeting" close={close}>
+      <form onSubmit={(e) => { e.preventDefault(); addSpot(area, name, size, minutes); close() }}>
+        <label>Name<input name="meeting" maxLength={24} placeholder="Optional" value={name} onInput={(e) => setName(e.currentTarget.value)} /></label>
+        <label>Where
+          <select aria-label="Where" value={area} onChange={(e) => setArea(e.currentTarget.value)}>
+            {areas.map((id) => <option key={id} value={id}>{areaName(config, id)}</option>)}
+          </select>
+        </label>
+        <label>For how many
+          <select aria-label="For how many" value={size} onChange={(e) => setSize(Number(e.currentTarget.value))}>
+            {[2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{sizeName(n)}</option>)}
+          </select>
+        </label>
+        <label>When empty, keep it for
+          <select aria-label="When empty, keep it for" value={minutes} onChange={(e) => setMinutes(Number(e.currentTarget.value))}>
+            {KEEP.map(([n, text]) => <option key={n} value={n}>{text}</option>)}
+          </select>
+        </label>
+        <button class="gold">Start it</button>
+        <button type="button" onClick={close}>Cancel</button>
+      </form>
+    </Popup>
+  )
+}
+
+/** Every place to meet, and who is there. */
+function Places({ config, plan, mine, add, close }: { config: Config; plan: Plan; mine: Person; add: () => void; close: () => void }) {
+  const now = state.value!
+  return (
+    <Popup label="Meetings" close={close}>
+      <div class="places">
+        {plan.areas.map((area) => {
+          const spots = plan.spots.filter((s) => areaOf(s.id) === area.id)
+          return spots.length > 0 && (
+            <section key={area.id} aria-label={area.name}>
+              <h2><i style={{ background: area.color }} />{area.name}</h2>
+              {spots.map((spot) => {
+                const there = now.people.filter((p) => p.spot === spot.id)
+                const until = now.extra.find((s) => s.id === spot.id)?.until
+                return (
+                  <div class="row" key={spot.id} data-place={spot.id}>
+                    <span>{spotName(spot)} <small>{there.length ? there.map((p) => p.name).join(', ') : until ? `stays until ${clock.format(until)}` : 'empty'}</small></span>
+                    {!!until && <IconButton small label={`Remove ${spotName(spot)}`} icon={X} onClick={() => removeSpot(spot.id)} />}
+                    {mine.spot === spot.id ? <small>you are here</small>
+                      : <button disabled={there.length >= spot.size} onClick={() => { go(spot.id); close() }}>{there.length >= spot.size ? 'Full' : 'Join'}</button>}
+                  </div>
+                )
+              })}
+            </section>
+          )
+        })}
+      </div>
+      {config.extraSpots > 0 && <button class="gold" disabled={now.extra.length >= config.extraSpots} onClick={add}><Plus size={15} /> Add a meeting</button>}
+      {config.sharedOffices.max > 0 && <button disabled={now.shared.length >= config.sharedOffices.max} onClick={() => { openShared(); close() }}><Plus size={15} /> Open a shared office</button>}
+    </Popup>
+  )
+}
+
+/** Above a meeting on the map, so everybody sees that people talk there. */
+function Pin({ scene, id, text }: { scene: Scene; id: string; text: string }) {
+  const element = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    scene.pins.set(id, element.current!)
+    return () => { scene.pins.delete(id) }
+  }, [scene, id])
+  return <button ref={element} class="pin" title="Join this meeting" onClick={() => go(id)}>💬 {text}</button>
+}
+
+/** Everybody who is connected. Clicking somebody shows what to do with them. */
+function People({ config, plan, looks, change, choose }: { config: Config; plan: Plan; looks: ReturnType<typeof looksOf>; change: () => void; choose: (person: string) => void }) {
+  const people = [...state.value!.people].sort((a, b) => Number(b.id === me.value) - Number(a.id === me.value) || a.name.localeCompare(b.name))
+  return (
+    <div class="people" role="group" aria-label="People">
+      {people.map((p) => {
+        const mine = p.id === me.value
+        const spot = plan.spots.find((s) => s.id === p.spot)
+        const where = spot ? spotName(spot) : areaName(config, p.area)
+        const count = unread.value[directChannel(myself.value, p.user)]
+        return (
+          <button key={p.id} data-person={p.name} aria-label={mine ? 'Change your avatar' : `${p.name}, ${p.away ? 'away' : 'online'}, ${where}${count ? `, ${count} new` : ''}`}
+            title={mine ? 'Change your avatar' : p.name} onClick={() => (mine ? change() : choose(p.id))}>
+            <Face {...looks.get(p.id)!} away={p.away} />
+            {!!count && <b class="count">{count}</b>}
+            <span>{mine ? 'You' : p.name}</span>
+            <small>{spot ? `💬 ${where}` : where}</small>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+export function OfficeView({ session }: { session: Session }) {
+  const { config } = session
+  const host = useRef<HTMLDivElement>(null)
+  const [scene, setScene] = useState<Scene>()
+  const [chosen, setChosen] = useState('') // whom to do something with
+  const [following, setFollowing] = useState('')
+  const [reacting, setReacting] = useState(false)
+  const [popup, setPopup] = useState<Kind | 'places' | 'meeting' | 'avatar' | 'guests'>()
+  const now = state.value
+  const layout = JSON.stringify([now?.shared ?? [], (now?.extra ?? []).map((s) => ({ ...s, until: 0 }))]) // only when it looks different
+  const plan = useMemo(() => layOut(config, ...(JSON.parse(layout) as [string[], ExtraSpot[]])), [config, layout])
+  const mine = now?.people.find((p) => p.id === me.value)
+  const looks = useMemo(() => looksOf(now?.people ?? []), [now])
+  const spotNow = mine?.spot ?? ''
+  const ghostNow = now?.ghost?.id ?? ''
+  const meeting = ghostNow || spotNow
+  const inMeeting = now?.people.filter((p) => (now.ghost ? now.ghost.members.includes(p.id) : p.spot === spotNow)) ?? []
+  const [onMap, setOnMap] = useState(false)
+  const inGrid = meeting !== '' && !onMap
+
+  useEffect(() => {
+    const made = new Scene(host.current!, (place) => {
+      const [kind, id] = place.split('/')
+      if (kind !== 'person') go(place)
+      else if (id !== me.value) setChosen(id)
+    })
+    setScene(made)
+    return () => made.end()
+  }, [])
+  useEffect(() => {
+    if (!scene) return
+    scene.showPlan(plan)
+    scene.drive({
+      id: me.value,
+      hasRoom: (id) => !state.value?.ghost && (state.value?.people.filter((p) => p.spot === id && p.id !== me.value).length ?? 0) < (plan.spots.find((s) => s.id === id)?.size ?? 0),
+      walked,
+      sit: go,
+    })
+    watchWalks((id, area, at, running) => { const { x, z } = fromOffset(plan, area, at); scene.walkTo(id, x, z, running) })
+    Object.assign((window as unknown as { office: object }).office, { plan, scene })
+    return () => watchWalks(undefined)
+  }, [scene, plan, me.value])
+  useEffect(() => {
+    if (!scene || !now) return
+    const signs = new Map<string, Sign>()
+    for (const { id } of plan.desks) {
+      const owner = now.desks[id]
+      if (owner) signs.set(id, { text: now.people.some((p) => p.user === owner.id) ? owner.name : `${owner.name} (away)`, free: false })
+      else signs.set(id, { text: 'free', free: true })
+    }
+    for (const spot of plan.spots) {
+      const there = now.people.filter((p) => p.spot === spot.id)
+      signs.set(spot.id, { text: `${spotName(spot)} · ${there.length ? there.map((p) => p.name).join(', ') : 'empty'}`, free: there.length < spot.size })
+    }
+    for (const area of plan.areas) {
+      const inside = now.people.filter((p) => p.area === area.id).map((p) => p.name)
+      if (area.kind !== 'hall') signs.set(area.id, { text: inside.length ? inside.join(', ') : 'nobody inside', free: true })
+    }
+    scene.showSigns(signs)
+    scene.showDesks((desk) => !!now.desks[desk]?.standing)
+    scene.showPeople(now.people.map((p) => {
+      const upright = isAtDesk(p) && !!now.desks[p.desk]?.standing
+      const atDesk = upright ? (p.away ? 'Idle' : 'Work') : p.away ? 'Sit' : 'SitWork'
+      const at = standing(plan, p)
+      // One desk for all their computers: only one of them sits at it, the others stand next to it.
+      const beside = isAtDesk(p) ? now.people.filter((o) => o.user === p.user && o.id < p.id && isAtDesk(o)).length : 0
+      return {
+        ...at, x: at.x + beside * 1.7, id: p.id, ...looks.get(p.id)!, place: p.spot || p.area, walked: p.at !== null,
+        pose: beside ? 'Idle' : isAtDesk(p) ? atDesk : p.spot && !p.at ? 'Sit' : 'Idle',
+      }
+    }))
+  }, [scene, now, plan])
+  useEffect(() => setOnMap(false), [meeting])
+  useEffect(() => { if (ghostNow) notice.value = '' }, [ghostNow]) // they answered
+  useEffect(() => { if (mine) scene?.follow(mine.id, spotNow) }, [scene, spotNow, mine?.id, mine?.desk])
+  useEffect(() => { if (scene) scene.covered = inGrid || !onScreen.value }, [scene, inGrid, onScreen.value])
+
+  useEffect(() => {
+    if (!scene) return
+    watchReactions((id, move) => scene.react(id, move))
+    return () => watchReactions(undefined)
+  }, [scene])
+  useEffect(() => { if (scene) scene.followee = following }, [scene, following])
+  useEffect(() => {
+    watchGoing(() => { setFollowing(''); scene?.letGo() })
+    return () => watchGoing(undefined)
+  }, [scene])
+  useEffect(() => {
+    if (following && !now?.people.some((p) => p.id === following)) setFollowing('')
+  }, [now, following])
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || (e.target as Element).closest?.('input, select, textarea, emoji-picker')) return
+      const reaction = Object.entries(keys.value).find(([, code]) => code === e.code)
+      if (/^(Key[WASD]|Arrow|Escape)/.test(e.code)) setFollowing('')
+      else if (e.code === 'KeyR') setReacting(true)
+      else if (e.code === 'KeyF') setChosen(scene?.nearest() ?? '')
+      else if (e.code === 'KeyE') changePosture()
+      else if (e.code === 'Space') {
+        if (scene?.covered || (e.target as Element).closest?.('button, a, [role=menu], [role=dialog]')) return
+        react(JUMP)
+      }
+      else if (reaction) react(reaction[0])
+      else return
+      if (!/^(Key[WASD]|Arrow)/.test(e.code)) e.preventDefault()
+    }
+    window.addEventListener('keydown', press)
+    return () => window.removeEventListener('keydown', press)
+  }, [scene])
+
+  // Meets at the closest free 1:1 and invites them, or invites them to where we are.
+  const meet = (id: string) => {
+    if (mine?.spot) return invite(id)
+    const from = mine && standing(plan, mine)
+    const free = plan.spots.filter((s) => s.size === 2 && !now?.people.some((p) => p.spot === s.id))
+      .sort((a, b) => Math.hypot(a.x - from!.x, a.z - from!.z) - Math.hypot(b.x - from!.x, b.z - from!.z))[0]
+    if (!free) { notice.value = 'No 1:1 is free. Add a meeting first.'; return }
+    go(free.id)
+    invite(id)
+  }
+  const other = now?.people.find((p) => p.id === chosen)
+  const actions: Action[] = !other ? [] : [
+    ...(other.user === myself.value ? [] : [{ name: 'Message', icon: <MessageCircle />, key: 'Digit1', run: () => show(directChannel(myself.value, other.user)) }]),
+    { name: mine?.spot ? 'Invite here' : 'Meet', icon: <VideoIcon />, key: 'Digit2', run: () => meet(other.id) },
+    { name: ghostNow ? 'Add to ghost' : 'Ghost meeting', icon: <Ghost />, key: 'Digit3', run: () => { ghost('ask', other.id); notice.value = ghostNow ? `Somebody else in the meeting has to agree to ${other.name}.` : `Asked ${other.name}. Only you two will know.` } },
+    { name: 'Follow', icon: <Footprints />, key: 'Digit4', run: () => { setOnMap(true); setFollowing(other.id) } },
+    { name: 'Wave', icon: '👋', key: 'Digit5', run: () => react('wave') },
+    ...(other.spot && other.spot !== mine?.spot ? [{ name: 'Join them', icon: <Users />, key: 'Digit6', run: () => go(other.spot) }] : []),
+  ]
+
+  void callChanges.value
+  const tracks = [call.room?.localParticipant, ...(call.room?.remoteParticipants.values() ?? [])].flatMap((p) => [...(p?.trackPublications.values() ?? [])])
+  const nameOf = (id: string) => now?.people.find((p) => p.id === id)?.name ?? 'Somebody'
+  const spotAt = (id: string) => {
+    const spot = plan.spots.find((s) => s.id === id)
+    return spot ? `${spotName(spot)} in ${areaName(config, areaOf(id))}` : 'a meeting'
+  }
+  const away = mine && (mine.spot !== '' || (mine.desk !== '' && !isAtDesk(mine)))
+  const upright = !!mine && !!now?.desks[mine.desk]?.standing
+  const close = () => setPopup(undefined)
+  const open = (which: typeof popup) => () => setPopup(popup === which ? undefined : which)
+
+  return (
+    <div class={`office ${shown.value ? 'chatting' : ''}`}>
+      <main>
+        <div ref={host} class="scene" />
+        {!inGrid && <div class="cards">{scene && now?.people.map((p) => <Card key={p.id} scene={scene} person={p} video={!inGrid && inMeeting.includes(p)} />)}
+          {scene && plan.spots.map((spot) => {
+            const there = now?.people.filter((p) => p.spot === spot.id).length ?? 0
+            return there > 1 && spot.id !== spotNow && <Pin key={spot.id} scene={scene} id={spot.id} text={`${spotName(spot)} ${there}/${spot.size}`} />
+          })}</div>}
+        {ghostNow && onMap && <MeetingGrid small looks={looks} people={inMeeting} />}
+        {inGrid && now && <MeetingGrid looks={looks} people={inMeeting} />}
+        <div class="top">
+          <h1>{config.company}</h1>
+          {mine && <People config={config} plan={plan} looks={looks} change={open('avatar')} choose={setChosen} />}
+          {popup === 'avatar' && mine && (
+            <Popup label="Your avatar" close={close}>
+              <LookPicker look={mine} shown={looks.get(mine.id)!} picked={({ avatar, color }) => { saveProfile({ ...profile(), avatar, color }); wear({ avatar, color }) }} />
+              <button onClick={close}>Done</button>
+            </Popup>
+          )}
+          {asks.value.map((ask) => {
+            const from = nameOf(ask.from)
+            return (
+              <div key={JSON.stringify(ask)} class="invitation" role="alert">
+                <span>{ask.kind === 'invite' ? <><b>{from}</b> invites you to {spotAt(ask.spot)}</>
+                  : ask.kind === 'ask' ? <>👻 <b>{from}</b> asks for a ghost meeting. Nobody else will see it.</>
+                  : <>👻 <b>{from}</b> wants to add <b>{nameOf(ask.person)}</b>. Is that fine?</>}</span>
+                <button class="gold" onClick={() => {
+                  answered(ask)
+                  if (ask.kind === 'invite') go(ask.spot)
+                  else ghost(ask.kind === 'ask' ? 'accept' : 'agree', ask.kind === 'ask' ? ask.from : ask.person)
+                }}>{ask.kind === 'propose' ? 'Yes' : 'Join'}</button>
+                <button onClick={() => answered(ask)}>{ask.kind === 'propose' ? 'No' : 'Not now'}</button>
+              </div>
+            )
+          })}
+        </div>
+        {reacting && <ReactionWheel pick={react} close={() => setReacting(false)} />}
+        {other && <Wheel label={other.name} actions={actions} close={() => setChosen('')} />}
+        <footer>
+          {(popup === 'audioinput' || popup === 'audiooutput' || popup === 'videoinput') && <DeviceMenu kind={popup} close={close} />}
+          {popup === 'places' && mine && <Places config={config} plan={plan} mine={mine} add={open('meeting')} close={close} />}
+          {popup === 'meeting' && mine && <AddMeeting config={config} here={mine.area} close={close} areas={plan.areas.map((a) => a.id)} />}
+          {popup === 'guests' && <GuestList session={session} close={close} />}
+          {(notice.value || !mine) && <p class="notice" role="status">{notice.value || 'Walking in…'}</p>}
+          {mine && <p class="where">
+            {ghostNow ? `👻 Ghost meeting. Only the people in it know. ${tracks.every((t) => t.isEncrypted) ? '🔒' : '⚠️ Something here is not encrypted.'}` : mine.spot ? `${spotAt(mine.spot)}. ${tracks.every((t) => t.isEncrypted) ? '🔒 Only people at this spot see and hear you.' : '⚠️ Something here is not encrypted.'}`
+              : `${areaName(config, mine.area)}. Your camera and microphone are off until you join a meeting spot.`}
+          </p>}
+          {mine && <nav>
+            {meeting ? <>
+              <span class="pair">
+                <IconButton label={microphone.value ? 'Mute' : 'Unmute'} icon={microphone.value ? Mic : MicOff} off={!microphone.value} onClick={() => void toggle(microphone)} />
+                <IconButton small label="Choose microphone" icon={ChevronUp} onClick={open('audioinput')} />
+              </span>
+              <span class="pair">
+                <IconButton label={camera.value ? 'Turn camera off' : 'Turn camera on'} icon={camera.value ? VideoIcon : VideoOff} off={!camera.value} onClick={() => void toggle(camera)} />
+                <IconButton small label="Choose camera" icon={ChevronUp} onClick={open('videoinput')} />
+              </span>
+            </> : <>
+              <IconButton label="Choose microphone" icon={Mic} onClick={open('audioinput')} />
+              <IconButton label="Choose camera" icon={VideoIcon} onClick={open('videoinput')} />
+            </>}
+            <IconButton label="Sound" icon={Volume2} onClick={open('audiooutput')} />
+            {ghostNow && <button class="gold" onClick={leaveGhost}><Undo2 size={18} /> Leave the ghost meeting</button>}
+            {following && <button class="gold" onClick={() => setFollowing('')}>Stop following {nameOf(following)}</button>}
+            {away && !ghostNow && <button class="gold" onClick={goBack}><Undo2 size={18} /> {mine.desk ? 'Back to my desk' : 'Leave the meeting'}</button>}
+            <hr />
+            <IconButton label="Reactions (R)" icon={SmilePlus} onClick={() => setReacting(true)} />
+            <IconButton label="Meetings" icon={CalendarPlus} onClick={open('places')} />
+            <IconButton label="Chat" icon={MessageCircle} count={unreadCount.value}
+              onClick={() => show(shown.value ? '' : Object.keys(unread.value)[0] ?? (ghostNow || (mine.spot ? `spot/${mine.spot}` : 'area/hall')))} />
+            {meeting && <IconButton label={onMap ? 'Show the meeting' : 'Show the map'} icon={onMap ? LayoutGrid : MapIcon} onClick={() => setOnMap(!onMap)} />}
+            {!inGrid && <IconButton label="Whole map" icon={Maximize} onClick={() => scene?.focus()} />}
+            {isAtDesk(mine) && <IconButton label={upright ? 'Sit down (E)' : 'Stand up (E)'} icon={upright ? Armchair : ArrowUpFromLine} onClick={changePosture} />}
+            {mine.desk && !away && <IconButton label="Give up my desk" icon={DoorOpen} onClick={giveUpDesk} />}
+            {session.you.admin && <IconButton label="Guests" icon={UserPlus} onClick={open('guests')} />}
+            <IconButton label="Copy invitation" icon={LinkIcon} onClick={() => navigator.clipboard.writeText(session.server).then(
+              () => { notice.value = session.login.proof ? 'Copied. They sign in with Google, and need the passphrase.' : session.you.guest ? 'Copied.' : 'Copied. Tell them the password separately.' },
+              () => { notice.value = `Could not copy. The address is ${session.server}` })} />
+            <IconButton label="Leave the office" icon={LogOut} onClick={leave} />
+          </nav>}
+        </footer>
+      </main>
+      {shown.value && <ChatPanel config={config} plan={plan} close={() => show('')} find={(id) => { setOnMap(true); scene?.find(id) }} />}
+    </div>
+  )
+}

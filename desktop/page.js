@@ -1,0 +1,62 @@
+// Runs first in every page of the window. The other side is in pages.go, which fills in the names in capitals.
+(() => {
+  const office = OFFICE_ID; // 0 is the rail
+  const call = async (what, value = 0) => {
+    const response = await fetch(`/shell/${what}`, { method: 'POST', headers: { 'X-Office': 'OFFICE_KEY' }, body: JSON.stringify(value) });
+    if (!response.ok) throw new Error((await response.text()).trim());
+    return response.json();
+  };
+
+  const acts = {};
+  const early = {};
+  const on = (what) => (act) => {
+    acts[what] = act;
+    for (const value of early[what] ?? []) act(value);
+    delete early[what];
+  };
+  const listen = async () => {
+    for (;;) {
+      try {
+        for (const { what, value } of await call('next')) {
+          if (acts[what]) acts[what](value);
+          else (early[what] ??= []).push(value);
+        }
+      } catch (error) {
+        console.error(error);
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+  };
+  void listen();
+
+  if (!office) {
+    window.rail = {
+      onOffices: on('offices'), onReload: on('reload'),
+      show: (id) => void call('show', id), remove: (id) => void call('remove', id), add: () => void call('add'),
+    };
+    return;
+  }
+
+  localStorage.clear();
+  for (const [name, value] of Object.entries(STORED)) localStorage.setItem(name, value);
+  let storing = Promise.resolve();
+  for (const name of ['setItem', 'removeItem', 'clear']) {
+    const real = Storage.prototype[name];
+    Storage.prototype[name] = function (...values) {
+      real.apply(this, values);
+      if (this !== localStorage) return;
+      const now = { ...localStorage };
+      storing = storing.then(() => call('store', now)).catch(console.error);
+    };
+  }
+
+  window.desktop = {
+    office: String(office),
+    report: (status) => void call('report', status),
+    notify: (message) => void call('notify', message),
+    startCall: () => call('startCall'),
+    callEnded: () => void call('callEnded'),
+    signInWithGoogle: (nonce) => call('signInWithGoogle', nonce),
+    onHere: on('here'), onIdle: on('idle'), onOpen: on('open'), onEndCall: on('endCall'), onJoin: on('join'),
+  };
+})();

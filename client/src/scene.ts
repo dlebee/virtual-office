@@ -1,0 +1,685 @@
+import * as THREE from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { type Area, areaAt, fromOffset, isFree, type Plan, type Point, route, seatAt, spotAt, toOffset } from './plan'
+import { bodyOf } from './avatars'
+import { furnish, hasModel, type Placed, slab, blob } from './furniture'
+import { areaOf, type Offset } from './types'
+
+/** `pose` is what they do when they are there: an animation. */
+export type Figure = Point & { id: string; avatar: string; color: string; place: string; walked: boolean; pose: string }
+/** The person who walks with the keys. */
+export type Walker = {
+  id: string
+  hasRoom: (spot: string) => boolean
+  walked: (area: string, at: Offset, spot: string, running: boolean) => void
+  /** They stopped on a meeting spot. */
+  sit: (spot: string) => void
+}
+/** Something to walk to. `label` is empty when it cannot be used. */
+export type Sign = { text: string; free: boolean }
+
+const WALK = 11 // units per second, by themselves
+const DRIVE = 8 // with the keys
+const RUN = 1.8 // times as fast
+const FAR = 30 // units; whoever has to go further by themselves runs
+const STRIDE = 0.3 // units at once, so nobody runs through a thin thing on a slow computer
+const LAG = 0.15 // seconds to get where somebody else just was; more than REPORT, so they never stop in between
+const WHOLE_BODY = ['Jump', 'Dance', 'Spin'] // nobody does these on a chair
+const INSTEAD: Record<string, string> = { Run: 'Walk', Work: 'Idle', SitWork: 'Sit' } // for models without these moves
+const REPORT = 100 // ms between telling where we are
+const SETTLE = 500 // ms of standing still on a meeting spot before joining, so crossing one disturbs nobody
+const KEYS: Record<string, [ahead: number, right: number]> = {
+  KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0],
+  KeyA: [0, -1], ArrowLeft: [0, -1], KeyD: [0, 1], ArrowRight: [0, 1],
+}
+const PERSON = 0.95 // how close two people get
+const RUGS = ['#d9806c', '#6fae9b', '#e0a93b', '#a08ab8', '#5b9bd0', '#7f9648']
+const PATIENCE = 0.6 // seconds
+const WOOD = 0xc9a06f
+const INK = 0x1b2a41
+const PAPER = 0xfaf7f0
+const SEAT = 0.45 // how high every seat is
+
+const lengthOf = (path: THREE.Vector3[], from: THREE.Vector3) => path.reduce((sum, p, i) => sum + p.distanceTo(path[i - 1] ?? from), 0)
+
+const paint = (color: THREE.ColorRepresentation) => new THREE.MeshStandardMaterial({ color, roughness: 0.75 })
+
+function solid(geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation, x: number, y: number, z: number) {
+  const mesh = new THREE.Mesh(geometry, paint(color))
+  mesh.position.set(x, y, z)
+  mesh.castShadow = mesh.receiveShadow = true
+  return mesh
+}
+/** Text lying on the floor, or on the front of a desk. */
+function lettering(text: string, height: number, color: string, weight = 700) {
+  const canvas = document.createElement('canvas')
+  const c = canvas.getContext('2d')!
+  const font = `${weight} 64px system-ui, sans-serif`
+  c.font = font
+  canvas.width = Math.ceil(c.measureText(text).width) + 8
+  canvas.height = 84
+  c.font = font
+  c.fillStyle = color
+  c.textBaseline = 'middle'
+  c.fillText(text, 4, 44)
+  const map = new THREE.CanvasTexture(canvas)
+  map.colorSpace = THREE.SRGBColorSpace
+  map.anisotropy = 8
+  const width = (canvas.width / canvas.height) * height
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }))
+  return { mesh, width }
+}
+
+function dispose(root: THREE.Object3D) {
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return
+    o.geometry.dispose()
+    for (const material of [o.material].flat()) {
+      material.map?.dispose()
+      material.dispose()
+    }
+  })
+}
+
+type Robot = { root: THREE.Group; mixer?: THREE.AnimationMixer; moves: Record<string, THREE.AnimationAction>; move: string; pose: string; speed: number; running: boolean; acting: string; actsUntil: number; look: string; exact: boolean; nearest: number; stuck: number; path: THREE.Vector3[]; facing: number; place: string; phase: number }
+
+/** The building from above. Clicking a desk or a meeting spot reports it. */
+export class Scene {
+  /** The card of each person, kept above their robot. */
+  readonly cards = new Map<string, HTMLElement>()
+  /** Something above a meeting spot. */
+  readonly pins = new Map<string, HTMLElement>()
+  /** Who we walk after, until we walk ourselves. */
+  followee = ''
+
+  private readonly renderer = new THREE.WebGLRenderer({ antialias: true })
+  private readonly scene = new THREE.Scene()
+  private readonly camera = new THREE.PerspectiveCamera(36, 1, 1, 900)
+  private readonly controls: OrbitControls
+  private readonly timer = new THREE.Timer()
+  private readonly sizes: ResizeObserver
+  private building = new THREE.Group()
+  private signs = new THREE.Group()
+  private targets: THREE.Object3D[] = []
+  private plan: Plan = { areas: [], desks: [], spots: [], benches: [], scenery: { paths: [], lawns: [], ponds: [], props: [], solid: [] } }
+  private readonly furniture = new THREE.Group()
+  private readonly desks = new THREE.Group()
+  private desksShown = ''
+  private readonly grounds = new THREE.Group()
+  private robots = new Map<string, Robot>()
+  figures: Figure[] = [] // where everybody should be
+  private goal?: { at: THREE.Vector3; far: number }
+  private focused?: string
+  private following = '' // who walks somewhere by themselves
+  private press?: { x: number; y: number }
+  private walker?: Walker
+  private readonly held = new Set<string>()
+  private shift = false
+  private readonly listening = new AbortController()
+  private drove = -Infinity // when, in ms
+  private reported = -Infinity
+  private settled = true // told where the keys took us in the end
+  private report = ''
+  private planned = -Infinity
+  /** While something covers the view: nothing is drawn, and the keys do not walk. */
+  covered = false
+  private readonly sun = new THREE.DirectionalLight(0xfff2d8, 2)
+
+  private readonly host: HTMLElement
+  private readonly picked: (place: string) => void
+
+  constructor(host: HTMLElement, picked: (place: string) => void) {
+    this.host = host
+    this.picked = picked
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.renderer.shadowMap.enabled = true
+    this.scene.background = new THREE.Color(0xf3ecdc)
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb09a72, 2), this.building, this.furniture, this.desks, this.grounds, this.signs)
+    const { sun } = this
+    sun.castShadow = true
+    sun.shadow.mapSize.set(4096, 4096)
+    sun.shadow.normalBias = 0.08
+    this.scene.add(sun, sun.target)
+
+    host.append(this.renderer.domElement)
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement)
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
+    this.controls.screenSpacePanning = false
+    this.controls.minDistance = 7
+    this.controls.maxDistance = 330
+    this.controls.minPolarAngle = 0.2
+    this.controls.maxPolarAngle = 1.15
+    this.controls.addEventListener('start', () => { this.following = ''; this.goal = undefined; this.focused = undefined })
+
+    const canvas = this.renderer.domElement
+    canvas.addEventListener('pointerdown', (e) => { this.press = { x: e.clientX, y: e.clientY } })
+    canvas.addEventListener('pointerup', (e) => {
+      if (!this.press || e.button !== 0 || Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 5) return
+      const place = this.placeAt(e)
+      if (place) this.picked(place)
+    })
+    canvas.addEventListener('pointermove', (e) => { canvas.style.cursor = this.placeAt(e) ? 'pointer' : 'grab' })
+    const { signal } = this.listening
+    window.addEventListener('keydown', (e) => {
+      this.shift = e.shiftKey
+      if (!(e.code in KEYS) || e.metaKey || e.ctrlKey || e.altKey || (e.target as Element).closest?.('input, select, textarea')) return
+      e.preventDefault()
+      this.held.add(e.code)
+    }, { signal })
+    window.addEventListener('keyup', (e) => { this.shift = e.shiftKey; this.held.delete(e.code) }, { signal })
+    window.addEventListener('blur', () => this.held.clear(), { signal }) // a key let go elsewhere is never reported
+    this.sizes = new ResizeObserver(() => this.resize())
+    this.sizes.observe(host)
+
+    this.renderer.setAnimationLoop(() => this.frame())
+  }
+
+  end() {
+    this.renderer.setAnimationLoop(null)
+    this.sizes.disconnect()
+    this.listening.abort()
+    this.controls.dispose()
+    dispose(this.scene)
+    this.renderer.dispose()
+    this.renderer.domElement.remove()
+  }
+
+  private placeAt(e: PointerEvent): string | undefined {
+    const box = this.renderer.domElement.getBoundingClientRect()
+    const ray = new THREE.Raycaster()
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2), this.camera)
+    // People first: who sits at a desk is inside of what can be clicked of it.
+    const [first] = [[...this.robots.values()].map((r) => r.root), this.targets].flatMap((these) => ray.intersectObjects(these).slice(0, 1))
+    let hit: THREE.Object3D | null = first?.object ?? null
+    while (hit && !hit.userData.place) hit = hit.parent
+    return hit?.userData.place
+  }
+
+  showPlan(plan: Plan) {
+    const first = this.plan.areas.length === 0
+    // Everybody moves along with the floor they are on.
+    if (!first) for (const { root, path } of this.robots.values()) {
+      const area = areaAt(this.plan, root.position)
+      if (path.length || !plan.areas.some((a) => a.id === area)) continue
+      const { x, z } = fromOffset(plan, area, toOffset(this.plan, area, root.position))
+      root.position.set(x, 0, z)
+    }
+    this.plan = plan
+    const [{ x, z, w, d }] = plan.areas
+    const reach = Math.hypot(w, d) / 2
+    this.sun.target.position.set(x, 0, z)
+    this.sun.position.set(x - reach * 0.5, reach * 1.1, z + reach * 0.6)
+    Object.assign(this.sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, far: reach * 3 })
+    this.sun.shadow.camera.updateProjectionMatrix()
+    dispose(this.building)
+    this.building.clear()
+    this.targets = []
+    for (const area of plan.areas) this.addArea(area)
+    if (first) this.addGrounds()
+    const placed: Placed[] = [...plan.scenery.props, ...plan.benches]
+    const colorOf = (id: string) => plan.areas.find((a) => a.id === areaOf(id))?.color
+    for (const desk of plan.desks) this.addTarget(desk.id, new THREE.BoxGeometry(2, 1.2, 2.4), desk.x, 0.6, desk.z - 0.75)
+    plan.spots.forEach((spot, i) => {
+      const color = areaOf(spot.id) === 'hall' ? RUGS[i % RUGS.length] : colorOf(spot.id)!
+      const rug = (r: number, y: number, pale: number) => {
+        const mesh = solid(new THREE.CylinderGeometry(r, r, 0.05, 64), color, spot.x, y, spot.z)
+        mesh.material.color.lerp(new THREE.Color(PAPER), pale)
+        mesh.castShadow = false
+        this.building.add(mesh)
+      }
+      rug(spot.r, 0.03, 0.25)
+      rug(spot.r - 0.14, 0.036, 0.6)
+      if (spot.size <= 4) placed.push({ kind: `table-${spot.size}`, x: spot.x, z: spot.z, y: 0.045, turn: 0, size: 1, color })
+      else {
+        this.building.add(solid(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 32), WOOD, spot.x, 0.55, spot.z), solid(new THREE.CylinderGeometry(0.06, 0.16, 0.52, 16), INK, spot.x, 0.28, spot.z))
+        for (let seat = 0; seat < spot.size; seat++) {
+          const { x, z } = seatAt(spot, seat)
+          this.building.add(solid(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 24), color, x, SEAT - 0.04, z), solid(new THREE.CylinderGeometry(0.05, 0.16, SEAT - 0.08, 12), INK, x, (SEAT - 0.08) / 2, z))
+        }
+      }
+      this.addTarget(spot.id, new THREE.CylinderGeometry(spot.r, spot.r, 0.12, 32), spot.x, 0.06, spot.z)
+    })
+    for (const { kind, x, z, w, d, color } of plan.areas) {
+      if (kind === 'hall') continue
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) placed.push({ kind: 'plant', x: x + sx * (w / 2 + 0.1), z: z + sz * (d / 2 + 0.1), turn: sx + sz, size: 1, color })
+    }
+    void furnish(this.furniture, placed)
+    if (first) this.resize()
+    if (first || this.focused === '') this.focus()
+  }
+
+  /** The desks, some of them for standing. */
+  showDesks(isStanding: (desk: string) => boolean) {
+    const placed = this.plan.desks.map(({ id, x, z }): Placed => ({
+      kind: isStanding(id) && hasModel('desk-standing') ? 'desk-standing' : 'desk', x, z, turn: 0, size: 1, color: this.plan.areas.find((a) => a.id === areaOf(id))?.color,
+    }))
+    const shown = JSON.stringify(placed)
+    if (shown === this.desksShown) return
+    this.desksShown = shown
+    void furnish(this.desks, placed)
+  }
+
+  /** Something to click on, which is not drawn itself. */
+  private addTarget(place: string, geometry: THREE.BufferGeometry, x: number, y: number, z: number) {
+    const target = new THREE.Mesh(geometry)
+    target.position.set(x, y, z)
+    target.visible = false
+    target.userData.place = place
+    target.updateMatrixWorld()
+    this.building.add(target)
+    this.targets.push(target)
+  }
+
+  private addGrounds() {
+    const { areas: [ground], scenery } = this.plan
+    this.grounds.add(slab(ground, 6, 0.8, 0xdcc79c, 0))
+    for (const path of scenery.paths) this.grounds.add(slab(path, Math.min(path.w, path.d) * 0.3, 0.04, 0xeeddbd, 0.03))
+    for (const lawn of scenery.lawns) this.grounds.add(blob(lawn, 0xa3b56b, 0.03))
+    for (const pond of scenery.ponds) this.grounds.add(blob({ ...pond, r: pond.r * 1.13 }, 0xe3cd9d, 0.045), blob(pond, 0x86c0c4, 0.06))
+  }
+
+  private addArea({ x, z, w, d, color, kind, name }: Area) {
+    if (kind !== 'hall') {
+      const floor = (grow: number, y: number, pale: number) => {
+        const mesh = slab({ x, z, w: w + grow, d: d + grow }, 0.9, 0.05, color, y)
+        mesh.material.color.lerp(new THREE.Color(PAPER), pale)
+        this.building.add(mesh)
+      }
+      floor(0.5, 0.03, 0.3)
+      floor(0, 0.045, 0.62)
+    }
+    const { mesh, width } = lettering(name, 1.9, '#1b2a41')
+    mesh.rotation.x = -Math.PI / 2
+    // In front of an office.
+    if (kind === 'hall') mesh.position.set(this.plan.areas[0].anchor.x + width / 2, 0.06, 4.6)
+    else if (kind === 'common') mesh.position.set(x, 0.06, z + d / 2 + 1.4)
+    else mesh.position.set(x - w / 2 + width / 2, 0.06, z < 0 ? z + d / 2 + 1.6 : z - d / 2 - 3)
+    this.building.add(mesh)
+  }
+
+  /** Names on desks, and how full the meeting spots are. */
+  showSigns(signs: Map<string, Sign>) {
+    dispose(this.signs)
+    this.signs.clear()
+    for (const { id, x, z } of this.plan.desks) {
+      const sign = signs.get(id)
+      if (!sign) continue
+      const { mesh, width } = lettering(sign.text, 0.25, sign.free ? '#7f9648' : '#1b2a41', 600)
+      if (width > 1.6) mesh.scale.setScalar(1.6 / width)
+      mesh.position.set(x, 0.42, z + 0.47)
+      this.signs.add(mesh)
+    }
+    for (const { id, x, z, r } of this.plan.spots) {
+      const sign = signs.get(id)
+      if (!sign) continue
+      const { mesh, width } = lettering(sign.text, 0.6, sign.free ? '#1b2a41' : '#b5483a', 600)
+      mesh.rotation.x = -Math.PI / 2
+      if (width > r * 1.6) mesh.scale.setScalar((r * 1.6) / width)
+      mesh.position.set(x, 0.1, z + r - 0.4)
+      this.signs.add(mesh)
+    }
+    for (const { id, x, z, w, d } of this.plan.areas) {
+      const sign = signs.get(id)
+      if (!sign) continue
+      const { mesh, width } = lettering(sign.text, 1.15, '#6b6658', 500)
+      const shrink = Math.min(1, w / width)
+      mesh.scale.setScalar(shrink)
+      mesh.rotation.x = -Math.PI / 2
+      mesh.position.set(x - w / 2 + (width * shrink) / 2, 0.06, z <= 0 ? z + d / 2 + 3.2 : z - d / 2 - 1.3)
+      this.signs.add(mesh)
+    }
+  }
+
+  showPeople(figures: Figure[]) {
+    this.figures = figures
+    for (const [id, robot] of this.robots) {
+      if (figures.some((f) => f.id === id)) continue
+      this.scene.remove(robot.root)
+      this.robots.delete(id)
+    }
+    for (const figure of figures) {
+      const target = new THREE.Vector3(figure.x, 0, figure.z)
+      let robot = this.robots.get(figure.id)
+      if (!robot) {
+        const root = new THREE.Group()
+        root.userData.place = `person/${figure.id}`
+        root.position.copy(target)
+        robot = { root, moves: {}, move: '', pose: 'Idle', speed: WALK, running: false, acting: 'Wave', actsUntil: performance.now() + 2500, look: '', exact: false, nearest: Infinity, stuck: 0, path: [], facing: figure.facing, place: figure.place, phase: Math.random() * 6 }
+        this.robots.set(figure.id, robot)
+        this.scene.add(root)
+      }
+      this.dress(robot, figure)
+      if (figure.id === this.walker?.id && (figure.walked || performance.now() - this.drove < 400)) {
+        robot.place = figure.place // they are where the keys took them
+        robot.pose = 'Idle'
+        if (figure.walked && robot.path.length && !this.followee) { // we were on our way to a seat that we already left
+          robot.path = []
+          this.settled = false
+        }
+        continue
+      }
+      const end = robot.path.at(-1) ?? robot.root.position
+      if (end.distanceTo(target) > 0.01) {
+        robot.path = route(this.plan, robot.root.position, target).map(({ x, z }) => new THREE.Vector3(x, 0, z))
+        robot.running = figure.walked ? robot.running : lengthOf(robot.path, robot.root.position) > FAR
+      }
+      robot.exact = false
+      robot.nearest = Infinity
+      robot.stuck = 0
+      if (!figure.walked) robot.facing = figure.facing
+      robot.pose = figure.pose
+      robot.place = figure.place
+    }
+  }
+
+  /** Shows a move once. */
+  react(id: string, move: string) {
+    const robot = this.robots.get(id)
+    const clip = robot?.moves[move]?.getClip()
+    if (!robot || !clip) return
+    if (move === 'Jump' && robot.acting === move && performance.now() < robot.actsUntil) return // still in the air
+    robot.acting = move
+    robot.actsUntil = performance.now() + (move === 'Jump' ? clip.duration : Math.max(clip.duration, move === 'Dance' ? 4 : 1.4)) * 1000
+    if (robot.move === move || robot.move === `${move} seated`) robot.moves[robot.move].reset().play()
+  }
+
+  /** The same move on a chair: only the arms and the head do it. */
+  private seated(robot: Robot, move: string) {
+    const [name, { Sit: sit, [move]: whole }] = [`${move} seated`, robot.moves]
+    if (!sit || WHOLE_BODY.includes(move)) return robot.pose
+    const isUpper = (track: THREE.KeyframeTrack) => /^(arm|hold|head)/.test(track.name)
+    robot.moves[name] ??= robot.mixer!.clipAction(new THREE.AnimationClip(name, whole.getClip().duration, [
+      ...whole.getClip().tracks.filter(isUpper), ...sit.getClip().tracks.filter((track) => !isUpper(track)),
+    ]))
+    return name
+  }
+
+  /** The person closest to us, if they are close. */
+  nearest(): string | undefined {
+    const me = this.robots.get(this.walker?.id ?? '')
+    if (!me) return
+    let [best, far]: [string | undefined, number] = [undefined, 4]
+    for (const [id, robot] of this.robots) {
+      const distance = robot.root.position.distanceTo(me.root.position)
+      if (robot !== me && distance < far) [best, far] = [id, distance]
+    }
+    return best
+  }
+
+  /** Lets the keys move this person. */
+  drive(walker: Walker) {
+    this.walker = walker
+  }
+
+  /** Somebody else walks around. */
+  walkTo(id: string, x: number, z: number, running: boolean) {
+    const robot = this.robots.get(id)
+    if (!robot) return
+    this.moved(id, { x, z })
+    robot.path = [new THREE.Vector3(x, 0, z)]
+    robot.exact = true // they looked where they were going
+    robot.speed = robot.root.position.distanceTo(robot.path[0]) / LAG
+    robot.running = running
+    robot.pose = 'Idle'
+  }
+
+  /** Somebody walked away from where they should have been. */
+  private moved(id: string, { x, z }: Offset) {
+    this.figures = this.figures.map((f) => (f.id === id ? { ...f, x, z, walked: true } : f))
+  }
+
+  private dress(robot: Robot, { avatar, color }: Figure) {
+    const look = `${avatar}/${color}`
+    if (robot.look === look) return
+    robot.look = look
+    void bodyOf(avatar, color).then(({ body, clips }) => {
+      if (robot.look !== look) return // changed again already
+      robot.root.clear()
+      robot.root.add(body)
+      robot.mixer = new THREE.AnimationMixer(body)
+      robot.moves = Object.fromEntries(clips.map((clip) => [clip.name, robot.mixer!.clipAction(clip)]))
+      robot.move = ''
+    })
+  }
+
+  /** Whether somebody is in the way. Walking away from them is always possible. */
+  private isTaken(robot: Robot, x: number, z: number) {
+    const { x: fromX, z: fromZ } = robot.root.position
+    return [...this.robots.values()].some((other) => {
+      if (other === robot) return false
+      const { x: ox, z: oz } = other.root.position
+      const near = Math.hypot(x - ox, z - oz)
+      return near < PERSON && near < Math.hypot(fromX - ox, fromZ - oz)
+    })
+  }
+
+  /** Steps around whoever is in the way of somebody who walks by themselves. */
+  private stepAround(robot: Robot, distance: number, delta: number) {
+    const here = robot.root.position
+    // Who gets no closer for a moment squeezes past everybody.
+    const left = lengthOf(robot.path, here)
+    if (left < robot.nearest - 0.1) { robot.nearest = left; if (robot.stuck < PATIENCE) robot.stuck = 0 } else robot.stuck += delta
+    if (robot.stuck >= PATIENCE) return
+    for (const other of this.robots.values()) {
+      if (other === robot) continue
+      const away = here.clone().sub(other.root.position).setY(0)
+      const near = away.length()
+      if (near >= PERSON) continue
+      if (near < 0.01) away.set(1, 0, 0)
+      else away.divideScalar(near)
+      const aside = new THREE.Vector3(-away.z, 0, away.x).multiplyScalar(distance * 0.8) // both keep to the same side
+      const next = here.clone().addScaledVector(away, Math.min(PERSON - near, distance * 1.2)).add(aside)
+      if (isFree(this.plan, next)) here.copy(next)
+      if (robot.path.length === 1 && !other.path.length && robot.path[0].distanceTo(other.root.position) < PERSON * 0.9) robot.path = [] // somebody stands there
+    }
+  }
+
+  private driveStep(delta: number) {
+    const { walker } = this
+    const robot = walker && this.robots.get(walker.id)
+    if (!robot) return
+    const now = performance.now()
+    let [ahead, right] = [0, 0]
+    if (this.covered) this.held.clear()
+    for (const code of this.held) { ahead += KEYS[code][0]; right += KEYS[code][1] }
+    const here = robot.root.position
+    if (ahead || right) this.followee = ''
+    const leader = this.robots.get(this.followee)
+    if (leader && now - this.planned > 250) {
+      this.planned = now
+      const { x, z } = leader.root.position
+      const far = here.distanceTo(leader.root.position)
+      robot.path = far < 2 ? [] : route(this.plan, here, { x: x + ((here.x - x) / far) * 1.6, z: z + ((here.z - z) / far) * 1.6 }).map((p) => new THREE.Vector3(p.x, 0, p.z))
+      if (robot.path.length) { this.drove = now; this.settled = false; robot.pose = 'Idle' }
+      robot.running = far > (robot.running ? 4 : 9)
+      robot.nearest = Infinity
+    }
+    if (ahead || right) {
+      robot.path = []
+      robot.pose = 'Idle'
+      robot.running = this.shift
+      this.drove = now
+      this.settled = false
+      this.following = ''
+      this.goal = undefined
+      this.focused = undefined
+      const look = this.controls.target.clone().sub(this.camera.position).setY(0).normalize()
+      const step = new THREE.Vector3(look.x * ahead - look.z * right, 0, look.z * ahead + look.x * right).normalize()
+      robot.facing = Math.atan2(step.x, step.z)
+      const distance = DRIVE * (robot.running ? RUN : 1) * delta
+      const strides = Math.ceil(distance / STRIDE)
+      step.multiplyScalar(distance / strides)
+      const free = (x: number, z: number) => isFree(this.plan, { x, z }) && !this.isTaken(robot, x, z)
+      for (let i = 0; i < strides; i++) {
+        const stuck = !isFree(this.plan, here)
+        // One direction at a time, to slide along walls and desks.
+        if (stuck || free(here.x + step.x, here.z)) here.x += step.x
+        if (stuck || free(here.x, here.z + step.z)) here.z += step.z
+      }
+    }
+    if (this.settled && now - this.drove > SETTLE + 1000) return
+    if (!this.goal) {
+      const shift = here.clone().sub(this.controls.target).setY(0).multiplyScalar(1 - Math.exp(-3 * delta))
+      this.controls.target.add(shift)
+      this.camera.position.add(shift)
+    }
+    const settled = now - this.drove > SETTLE
+    if (this.settled || (robot.path.length && !leader) || (!settled && now - this.reported < REPORT)) return
+    this.settled = settled
+    const seated = settled && !leader && this.figures.some((f) => f.id === walker.id && !f.walked)
+    if (seated) { // we got a seat while the keys had us
+      this.showPeople(this.figures)
+      return
+    }
+    const area = areaAt(this.plan, here)
+    const spot = spotAt(this.plan, here)?.id ?? ''
+    const joined = spot && (robot.place === spot || (settled && !leader && walker.hasRoom(spot))) ? spot : ''
+    const at = toOffset(this.plan, area, here)
+    if (settled && joined) {
+      this.report = ''
+      walker.sit(joined)
+      return
+    }
+    const report = JSON.stringify([area, at, joined])
+    if (report === this.report) return
+    this.report = report
+    this.reported = now
+    this.moved(walker.id, here)
+    walker.walked(area, at, joined, robot.running)
+  }
+
+  /** We go to a place, wherever the keys took us or whomever we followed. */
+  letGo() {
+    const { walker } = this
+    const robot = walker && this.robots.get(walker.id)
+    if (robot && !this.settled) { // the last steps, in case we cannot go there
+      const area = areaAt(this.plan, robot.root.position)
+      const spot = spotAt(this.plan, robot.root.position)?.id ?? ''
+      walker.walked(area, toOffset(this.plan, area, robot.root.position), robot.place === spot ? spot : '', false)
+    }
+    this.settled = true
+    this.drove = -Infinity
+    this.report = this.followee = ''
+  }
+
+  /** Shows where we are now: the faces at a meeting spot, else us and what is around, also while we go there. */
+  follow(me: string, spot: string) {
+    if (spot) this.focus(spot)
+    else if (performance.now() - this.drove > SETTLE + 1000) this.following = me
+  }
+
+  /** Flies to somebody. */
+  find(id: string, far = 16) {
+    const at = this.robots.get(id)?.root.position
+    if (!at) return
+    this.focused = undefined
+    this.goal = { at: at.clone(), far }
+  }
+
+  /** Flies to an area or meeting spot; without one, shows the whole building. */
+  focus(place?: string) {
+    this.following = ''
+    this.focused = place ?? ''
+    const spot = this.plan.spots.find((s) => s.id === place)
+    const area = this.plan.areas.find((a) => a.kind !== 'hall' && a.id === areaOf(place ?? ''))
+    let box = { x: 0, z: 0, w: 0, d: 0 }
+    if (spot && spot.size > 2) box = { x: spot.x, z: spot.z - 1.6, w: spot.r * 4, d: spot.r * 4 } // the faces at the back are not under the top bar
+    else if (spot) box = { x: spot.x, z: spot.z - 0.8, w: 7, d: 6 }
+    else if (area) box = { x: area.x, z: area.z - 1.1, w: area.w + 1, d: area.d + 3.6 } // room for cards above the back row
+    else {
+      const edges = (low: (a: Area) => number, high: (a: Area) => number) =>
+        [Math.min(...this.plan.areas.map(low)), Math.max(...this.plan.areas.map(high))]
+      const [left, right] = edges((a) => a.x - a.w / 2, (a) => a.x + a.w / 2)
+      const [top, bottom] = edges((a) => a.z - a.d / 2, (a) => a.z + a.d / 2)
+      box = { x: (left + right) / 2, z: (top + bottom) / 2 + 0.6, w: right - left, d: bottom - top }
+    }
+    const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
+    this.goal = {
+      at: new THREE.Vector3(box.x, 0, box.z),
+      far: Math.max(box.w / 2 / half / this.camera.aspect + box.d * 0.32, (box.d * 0.85) / 2 / half + box.d * 0.2),
+    }
+  }
+
+  private resize() {
+    const { clientWidth: w, clientHeight: h } = this.host
+    if (!w || !h) return
+    this.renderer.setSize(w, h)
+    this.camera.aspect = w / h
+    this.camera.updateProjectionMatrix()
+    if (this.focused !== undefined) this.focus(this.focused || undefined)
+    this.renderer.render(this.scene, this.camera) // resizing cleared it, after this frame was drawn
+  }
+
+  private frame() {
+    this.timer.update()
+    const delta = Math.min(this.timer.getDelta(), 0.1)
+    this.driveStep(delta)
+    if (this.following) {
+      const robot = this.robots.get(this.following)
+      if (robot) this.find(this.following, 44)
+      if (robot && !robot.path.length) this.following = ''
+    }
+    if (this.goal) {
+      const angle = 0.72 // from straight down
+      const eye = new THREE.Vector3(0, Math.cos(angle), Math.sin(angle)).multiplyScalar(this.goal.far).add(this.goal.at)
+      const blend = this.camera.position.lengthSq() === 0 ? 1 : 1 - Math.exp(-4 * delta)
+      this.camera.position.lerp(eye, blend)
+      this.controls.target.lerp(this.goal.at, blend)
+      if (this.camera.position.distanceTo(eye) < 0.02) this.goal = undefined
+    }
+    this.controls.update()
+
+    for (const robot of this.robots.values()) {
+      const { root, path } = robot
+      let facing = robot.facing
+      const walking = path.length > 0 || (this.held.size > 0 && robot === this.robots.get(this.walker?.id ?? ''))
+      const speed = robot.exact ? robot.speed : WALK * (robot.running ? RUN : 1)
+      let left = speed * delta
+      while (path.length && left > 0) {
+        const step = path[0].clone().sub(root.position)
+        const distance = step.length()
+        if (distance > 0.01) facing = Math.atan2(step.x, step.z)
+        if (distance <= left) { root.position.copy(path.shift()!); left -= distance } else { root.position.addScaledVector(step, left / distance); left = 0 }
+      }
+      if (path.length && !robot.exact) this.stepAround(robot, speed * delta, delta)
+      const turn = THREE.MathUtils.euclideanModulo(facing - root.rotation.y + Math.PI, Math.PI * 2) - Math.PI
+      root.rotation.y += turn * (1 - Math.exp(-12 * delta))
+      const acting = performance.now() < robot.actsUntil && robot.moves[robot.acting] && (!walking || robot.acting === 'Jump')
+      let move = acting ? (!walking && robot.pose.startsWith('Sit') ? this.seated(robot, robot.acting) : robot.acting) : walking ? (robot.running ? 'Run' : 'Walk') : robot.pose
+      if (!robot.moves[move]) move = INSTEAD[move] ?? move
+      if (move !== robot.move && robot.moves[move]) {
+        robot.moves[robot.move]?.fadeOut(0.2)
+        robot.moves[move].reset().fadeIn(robot.move ? 0.2 : 0).play()
+        robot.move = move
+      }
+      if (!this.covered) robot.mixer?.update(delta)
+    }
+    if (this.covered) return
+    this.renderer.render(this.scene, this.camera)
+    this.placeCards()
+  }
+
+  private placeCards() {
+    const { clientWidth: w, clientHeight: h } = this.host
+    const scale = h / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
+    const at = new THREE.Vector3()
+    for (const [id, pin] of this.pins) {
+      const spot = this.plan.spots.find((s) => s.id === id)
+      if (!spot) continue
+      at.set(spot.x, 3.6, spot.z).project(this.camera)
+      pin.style.visibility = at.z < 1 ? 'visible' : 'hidden'
+      pin.style.transform = `translate(${((at.x + 1) / 2) * w}px, ${((1 - at.y) / 2) * h}px) translate(-50%, -100%)`
+    }
+    for (const [id, card] of this.cards) {
+      const robot = this.robots.get(id)
+      if (!robot) { card.style.visibility = 'hidden'; continue }
+      at.copy(robot.root.position).setY(1.95)
+      const far = at.distanceTo(this.camera.position)
+      at.project(this.camera)
+      card.style.visibility = at.z < 1 ? 'visible' : 'hidden'
+      card.style.transform = `translate(${((at.x + 1) / 2) * w}px, ${((1 - at.y) / 2) * h}px) translate(-50%, -100%)`
+      card.style.zIndex = String(Math.round((1 - far / 200) * 100))
+      card.style.setProperty('--width', `${Math.round(Math.min(260, Math.max(64, (scale / far) * 2.25)))}px`)
+    }
+  }
+}
