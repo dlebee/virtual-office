@@ -3,6 +3,8 @@
 
 extern void meetWasLeft(void);
 extern void meetInChrome(char *address);
+extern void googleDone(int signedIn);
+extern void googleSignedInIs(int ask, int yes);
 
 // Google Meet, over the office in the same window. It is a page of its own beside the offices: neither can reach the other.
 @interface MeetPanel : NSView <WKNavigationDelegate, WKUIDelegate>
@@ -11,6 +13,7 @@ extern void meetInChrome(char *address);
 @property(strong) NSButton *size;
 @property(copy) NSString *address;
 @property BOOL small;
+@property BOOL google; // somebody signs in to Google here, before their first Meet in this office
 @property int grip; // which edges somebody holds; MOVE is the bar
 @property NSPoint from;
 @property NSRect held;
@@ -22,6 +25,14 @@ enum { LEFT = 1, RIGHT = 2, BOTTOM = 4, TOP = 8, MOVE = 16 };
 static NSString *const PLACE = @"meetSmall"; // how the small one was left: from the right, from below, width, height
 static MeetPanel *panel;
 static void shutPanel(void);
+
+// Every office has its own; who signs in to Google here stays signed in.
+static WKWebsiteDataStore *storeOf(NSString *profile) {
+	NSUUID *own = [[NSUUID alloc] initWithUUIDString:profile];
+	if (@available(macOS 14.0, *))
+		if (own) return [WKWebsiteDataStore dataStoreForIdentifier:own];
+	return WKWebsiteDataStore.defaultDataStore;
+}
 
 static BOOL within(NSString *host, NSString *domain) {
 	return [host isEqualToString:domain] || [host hasSuffix:[@"." stringByAppendingString:domain]];
@@ -35,9 +46,10 @@ static BOOL within(NSString *host, NSString *domain) {
 	return button;
 }
 
-- (instancetype)initWithAddress:(NSString *)address profile:(NSString *)profile {
+- (instancetype)initWithAddress:(NSString *)address profile:(NSString *)profile google:(BOOL)google {
 	self = [super initWithFrame:NSMakeRect(0, 0, 800, 600)];
 	self.address = address;
+	self.google = google;
 	self.wantsLayer = YES;
 	self.layer.cornerRadius = 14;
 	self.layer.masksToBounds = YES;
@@ -49,21 +61,21 @@ static BOOL within(NSString *host, NSString *domain) {
 	NSString *safari = [NSBundle bundleWithPath:@"/Applications/Safari.app"].infoDictionary[@"CFBundleShortVersionString"] ?: @"18.0";
 	configuration.applicationNameForUserAgent = [NSString stringWithFormat:@"Version/%@ Safari/605.1.15", safari];
 	configuration.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
-	NSUUID *own = [[NSUUID alloc] initWithUUIDString:profile];
-	if (@available(macOS 14.0, *)) // every office has its own; who signs in to Google here stays signed in
-		if (own) configuration.websiteDataStore = [WKWebsiteDataStore dataStoreForIdentifier:own];
+	configuration.websiteDataStore = storeOf(profile);
 	self.page = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:configuration];
 	self.page.navigationDelegate = self;
 	self.page.UIDelegate = self;
 	[self addSubview:self.page];
 
-	self.title = [NSTextField labelWithString:@"Google Meet"];
+	self.title = [NSTextField labelWithString:google ? @"Sign in to Google" : @"Google Meet"];
 	self.title.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
 	self.title.lineBreakMode = NSLineBreakByTruncatingTail;
 	self.size = [self button:@"Smaller" action:@selector(resize)];
-	NSButton *leave = [self button:@"Leave" action:@selector(leave)];
+	NSButton *leave = [self button:google ? @"Cancel" : @"Leave" action:@selector(leave)];
 	leave.contentTintColor = NSColor.systemRedColor;
-	NSStackView *bar = [NSStackView stackViewWithViews:@[self.title, self.size, [self button:@"Open in Chrome" action:@selector(chrome)], leave]];
+	NSButton *chrome = [self button:@"Open in Chrome" action:@selector(chrome)];
+	self.size.hidden = chrome.hidden = google;
+	NSStackView *bar = [NSStackView stackViewWithViews:@[self.title, self.size, chrome, leave]];
 	bar.translatesAutoresizingMaskIntoConstraints = YES;
 	bar.distribution = NSStackViewDistributionFill;
 	bar.alignment = NSLayoutAttributeCenterY;
@@ -178,7 +190,12 @@ static BOOL within(NSString *host, NSString *domain) {
 	[self place];
 }
 
-- (void)leave { shutPanel(); meetWasLeft(); }
+- (void)leave {
+	BOOL google = self.google;
+	shutPanel();
+	if (google) googleDone(0);
+	else meetWasLeft();
+}
 
 - (void)chrome {
 	char *address = (char *)self.address.UTF8String;
@@ -214,7 +231,12 @@ static void shutPanel(void) {
 }
 
 - (void)webView:(WKWebView *)view didCommitNavigation:(WKNavigation *)navigation {
-	self.title.stringValue = [@"Google Meet  ·  " stringByAppendingString:view.URL.host ?: @""];
+	if (self.google && [view.URL.host isEqualToString:@"meet.google.com"]) { // Google let them through: they are signed in
+		if (panel == self) shutPanel();
+		googleDone(1);
+		return;
+	}
+	self.title.stringValue = [self.google ? @"Sign in to Google  ·  " : @"Google Meet  ·  " stringByAppendingString:view.URL.host ?: @""];
 }
 
 - (void)webView:(WKWebView *)view didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
@@ -227,11 +249,21 @@ static void shutPanel(void) {
 
 @end
 
-void openMeet(void *window, const char *address, const char *profile) {
+// Whether this office is signed in to Google, by the cookie that Google keeps for that.
+void googleSignedIn(const char *profile, int ask) {
+	[storeOf(@(profile)).httpCookieStore getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
+		int yes = 0;
+		for (NSHTTPCookie *cookie in cookies)
+			if (within(cookie.domain.length && [cookie.domain hasPrefix:@"."] ? [cookie.domain substringFromIndex:1] : cookie.domain, @"google.com") && cookie.value.length && ([cookie.name isEqualToString:@"SID"] || [cookie.name isEqualToString:@"__Secure-1PSID"])) yes = 1;
+		googleSignedInIs(ask, yes);
+	}];
+}
+
+void openMeet(void *window, const char *address, const char *profile, int google) {
 	NSString *text = @(address);
 	if (panel && [panel.address isEqualToString:text]) return; // it is there
 	shutPanel();
-	panel = [[MeetPanel alloc] initWithAddress:text profile:@(profile)];
+	panel = [[MeetPanel alloc] initWithAddress:text profile:@(profile) google:google != 0];
 	NSView *all = ((__bridge NSWindow *)window).contentView;
 	[all addSubview:panel positioned:NSWindowAbove relativeTo:nil];
 	[panel place];

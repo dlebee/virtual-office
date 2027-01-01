@@ -78,6 +78,7 @@
     notify: (message) => void call('notify', message),
     openMeet: (name) => call('openMeet', name), closeMeet: () => void call('closeMeet'),
     signOut: () => void call('signOut'),
+    googleReady: () => call('googleReady'), googleSignIn: () => call('googleSignIn'),
     onDevices: on('devices'), setDevices: (part) => void call('devices', part),
     startCall: () => call('startCall'),
     callEnded: () => void call('callEnded'),

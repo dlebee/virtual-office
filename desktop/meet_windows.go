@@ -17,3 +17,8 @@ func showMeet(app *application.App, _ *application.WebviewWindow) (open func(add
 		return app.Browser.OpenURL(address)
 	}, nil, func(profile string) { _ = os.RemoveAll(meetFolder(profile)) } // Chrome may still have some of it open
 }
+
+// googleForMeet is only on a Mac: elsewhere Meet is in a browser that shows its own sign-in.
+func googleForMeet(func() *application.WebviewWindow) (func(profile string) bool, func(profile, email string) bool) {
+	return nil, nil
+}

@@ -149,3 +149,8 @@ func drive(s *offices, n *notifier, window *application.WebviewWindow) {
 	})
 	go func() { log.Println(http.ListenAndServe(os.Getenv("OFFICE_DRIVE"), nil)) }()
 }
+
+// googleForMeet is only on a Mac: elsewhere Meet is in a browser that shows its own sign-in.
+func googleForMeet(func() *application.WebviewWindow) (func(profile string) bool, func(profile, email string) bool) {
+	return nil, nil
+}

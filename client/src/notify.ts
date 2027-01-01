@@ -42,6 +42,10 @@ export type Shell = {
   closeMeet?(): void
   /** Signs this person out of the office: their sign-in, their Google Meet, and Google for it. */
   signOut?(): void
+  /** Whether this office is signed in to Google in its own browser, where its Meet is. */
+  googleReady?(): Promise<boolean>
+  /** Lets the person sign in to Google there. Says whether they did. */
+  googleSignIn?(): Promise<boolean>
   /** The microphone and the camera are off. May come more than once. */
   callEnded(): void
   /**

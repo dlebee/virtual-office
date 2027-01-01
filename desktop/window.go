@@ -91,6 +91,7 @@ func run() error {
 
 	site.openLink = browser(app)
 	site.openMeet, site.closeMeet, offices.forget = showMeet(app, window)
+	site.googleReady, site.googleSignIn = googleForMeet(func() *application.WebviewWindow { return window })
 
 	focused := func(is bool) func(*application.WindowEvent) {
 		return func(*application.WindowEvent) { offices.update(func() { offices.focused = is }) }

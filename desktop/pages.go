@@ -97,16 +97,19 @@ func (p *page) next(ctx context.Context) []event {
 // makes it another origin, which cannot reach the others or their storage.
 type site struct {
 	*offices
-	coming     map[*office]*page // the nil office is the rail
-	notify     func(o *office, title, body, channel string)
-	openMeet   func(address, profile string, left func()) error // left is for who leaves it there
-	openLink   func(address string) error                       // in the browser of the person
-	closeMeet  func()                                           // nil if it is not in our window
-	meetOf     *office
-	google     func(context.Context, google.Ask) (google.Answer, error)
-	stopGoogle context.CancelFunc // of the last one that asked
-	railPage   http.Handler
-	clientPage http.Handler
+	coming    map[*office]*page // the nil office is the rail
+	notify    func(o *office, title, body, channel string)
+	openMeet  func(address, profile string, left func()) error // left is for who leaves it there
+	openLink  func(address string) error                       // in the browser of the person
+	closeMeet func()                                           // nil if it is not in our window
+	// Whether an office is signed in to Google in its own browser, and the sign-in there. Nil where Meet is not in our window.
+	googleReady  func(profile string) bool
+	googleSignIn func(profile, email string) bool
+	meetOf       *office
+	google       func(context.Context, google.Ask) (google.Answer, error)
+	stopGoogle   context.CancelFunc // of the last one that asked
+	railPage     http.Handler
+	clientPage   http.Handler
 }
 
 func newSite(s *offices) *site {
@@ -360,6 +363,16 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 		return nil, s.openMeet(address, s.profileOf(o), func() { page.send("endCall", "you closed Google Meet") })
 	case "closeMeet":
 		s.endMeet(o)
+	case "googleReady":
+		return s.googleReady == nil || s.googleReady(s.profileOf(o)), nil
+	case "googleSignIn":
+		if s.googleSignIn == nil {
+			return true, nil
+		}
+		s.mu.Lock()
+		email := o.Email
+		s.mu.Unlock()
+		return s.googleSignIn(s.profileOf(o), email), nil
 	case "signOut": // from the office itself; the same as in its settings
 		s.endMeet(o)
 		s.signOut(o.ID)

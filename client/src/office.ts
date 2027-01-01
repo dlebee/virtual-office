@@ -34,8 +34,21 @@ export async function useMeet(place: string) {
   const now = session.value
   // Who did not tick Google Meet when they signed in hears that first, and chooses to add it.
   if (now?.you.email && !state.value?.canMeet && !savedMeet(now.server, now.you.email)) { meetMissing.value = place; return }
+  await moveToMeet(place)
+}
+async function moveToMeet(place: string) {
+  if (!await googleIsReady()) return // no meeting that they cannot join
   if (!await connectMeet()) return
   switchProvider(place, 'meet')
+}
+/** Set while we ask somebody to sign in to Google in the browser of this office: call it with what they chose. */
+export const googleMissing = signal<((signIn: boolean) => void) | undefined>(undefined)
+/** Meet is in a browser of this office alone. Who is not signed in to Google there does that first. */
+async function googleIsReady() {
+  if (!desktop.googleReady || await desktop.googleReady()) return true
+  const signIn = await new Promise<boolean>((resolve) => { googleMissing.value = resolve })
+  googleMissing.value = undefined
+  return signIn && !!await desktop.googleSignIn?.()
 }
 /** The spot where somebody wanted Google Meet, but has not allowed it yet. */
 export const meetMissing = signal('')
@@ -43,7 +56,7 @@ export const meetMissing = signal('')
 export async function addMeet() {
   const place = meetMissing.value
   meetMissing.value = ''
-  if (place && await connectMeet()) switchProvider(place, 'meet')
+  if (place) await moveToMeet(place)
 }
 /** The Meet that opened for us here, so it does so once, also if the office says it again. */
 let opened = ''
@@ -69,6 +82,7 @@ export async function openMeet(code: string) {
     return
   }
   try {
+    if (desktop.openMeet && !await googleIsReady()) { notice.value = 'Sign in to Google first, then open Google Meet again.'; return }
     if (desktop.openMeet) await desktop.openMeet(code)
     else window.open('https://meet.google.com/' + code, '_blank', 'noopener,noreferrer')
   } catch {
