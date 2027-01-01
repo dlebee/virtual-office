@@ -97,7 +97,9 @@ has no secret:
    no warning and needs no review. With External, and before Google reviewed it, people see a warning and only 100 can connect.
 3. Under Data access add `https://www.googleapis.com/auth/meetings.space.created`.
 4. Under Clients make one of the type **iOS** with the bundle ID `app.office.desktop`, and put its ID in `office.yaml`, as
-   `google.meet_client`.
+   `google.client`. From then on people sign in with it, too; an Internal one only lets accounts of your Workspace in.
+
+A client of the type "Desktop app" works as well. That one has a secret: put both in `server/.env`, see below.
 
 Signing in to the office never asks for this, so nobody is kept out by it. The app asks when somebody first chooses
 Google Meet at a spot. If they say no, or Google does, the calls of the office still work. The first person there who has
@@ -138,8 +140,8 @@ unlike with a password, whoever controls the server could. The key is made from 
 to the output of `openssl rand -hex 32`, and keep it secret.
 
 The app asks the server how people sign in, so every copy of it works with every office. Google needs no secret and nothing
-to set up there: the app has a client at Google that every office uses. Only the app for Linux does not work with that
-yet. If you need it, or the apps before 0.1.0, also make a client of the
+to set up there: the server knows the client of the app, for offices without one of their own. Only the app for Linux does
+not work with that yet. If you need it, or the apps before 0.1.0, make a client of the
 type "Desktop app" in Google Cloud, and put its id and secret in `server/.env` (`OFFICE_GOOGLE_CLIENT_ID` and
 `OFFICE_GOOGLE_CLIENT_SECRET`). The secret stays on the server. Also set `OFFICE_AUTH=google`, `google.allow`, and
 `OFFICE_URL`: every address that people type for the office. The sign-in is made for the address that you typed, so

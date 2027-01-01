@@ -49,7 +49,7 @@ keep_chats_days: 30
 # Taking somebody off the list ends their access after a restart.
 # google:
 #   allow: [example.com, "*.example.com", someone@gmail.com]
-#   meet_client: 123-abc.apps.googleusercontent.com   # only for Google Meet: a client of your own, without a secret. See the README.
+#   client: 123-abc.apps.googleusercontent.com   # a client of your own, without a secret. Google Meet needs it, signing in does not. See the README.
 
 # Only with OFFICE_AUTH=google: who may invite guests. They have to be on the list above, too.
 # admins: [someone@example.com]

@@ -37,7 +37,7 @@ type googleAuth struct {
 	issuer    string
 	public    string      // the client at Google that has no secret, for signing in
 	meet      string      // the one of this office for Google Meet, without a secret too; can be empty
-	client    string      // another one, of the type "Desktop app", for apps before 0.1.0; can be empty
+	client    string      // another one of this office, of the type "Desktop app"; can be empty
 	secret    string      // of that one
 	seal      cipher.AEAD // for the permissions that people keep for us; see serveMeet
 	allow     []string
@@ -309,9 +309,14 @@ func googleFromEnv(config *Config) (*googleAuth, error) {
 	if err != nil {
 		return nil, err
 	}
-	g.meet = config.Google.MeetClient
+	// What the office has of its own is for everything. Only without that, people sign in with the client of the app.
+	if own := config.Google.Client; own != "" {
+		g.public, g.meet = own, own
+	} else if g.client != "" {
+		g.public = ""
+	}
 	if slices.Contains(config.Providers, "meet") && g.meet == "" && g.client == "" {
-		return nil, errors.New("call_providers has meet, which needs a client of your own at Google: put its ID in google.meet_client. See the README")
+		return nil, errors.New("call_providers has meet, which needs a client of your own at Google: put its ID in google.client. See the README")
 	}
 	return g, nil
 }

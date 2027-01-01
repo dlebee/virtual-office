@@ -301,6 +301,34 @@ func TestWithoutASecret(t *testing.T) {
 	}
 }
 
+func TestWhichClient(t *testing.T) {
+	t.Setenv("OFFICE_URL", "https://a.example.com")
+	t.Setenv("OFFICE_TOKEN_KEY", testTokenKey)
+	for _, c := range []struct{ own, secret, public, meet, client string }{
+		{"", "", publicClient, "", ""},
+		{meetClient, "", meetClient, meetClient, ""},
+		{"", "hush", "", "", "client"},
+		{meetClient, "hush", meetClient, meetClient, "client"},
+	} {
+		id := ""
+		if c.secret != "" {
+			id = "client"
+		}
+		t.Setenv("OFFICE_GOOGLE_CLIENT_ID", id)
+		t.Setenv("OFFICE_GOOGLE_CLIENT_SECRET", c.secret)
+		config := &Config{Providers: []string{"livekit"}}
+		config.Google.Allow, config.Google.Client = []string{"acme.com"}, c.own
+		g, err := googleFromEnv(config)
+		if err != nil || g.public != c.public || g.meet != c.meet || g.client != c.client {
+			t.Errorf("%+v: %+v %v", c, g, err)
+		}
+		config.Providers = []string{"livekit", "meet"}
+		if _, err := googleFromEnv(config); (err == nil) != (c.own != "" || c.secret != "") {
+			t.Errorf("%+v with Meet: %v", c, err)
+		}
+	}
+}
+
 func TestAddresses(t *testing.T) {
 	for address, want := range map[string]string{
 		"https://office.example.com": "https://office.example.com", " https://Office.example.com:443/ ": "https://office.example.com",

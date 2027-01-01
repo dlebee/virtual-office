@@ -22,7 +22,7 @@ function build() {
   copyFileSync('test/signin/main.go', join(app, 'signin/main.go'))
   execFileSync('go', ['build', '-o', 'sign-in', './signin'], { cwd: app, stdio: 'inherit' })
   const config = readFileSync('../server/office.yaml', 'utf8').replace('call_providers: [livekit]', 'call_providers: [livekit, meet]').replace(/^(admins|google):.*\n(^[ \t]+.*\n)*/gm, '')
-  writeFileSync(join(folder, 'google.yaml'), `${config}\nadmins: [boss@acme.com]\ngoogle:\n  allow: [acme.com, "*.acme.com"]\n  meet_client: ${MEET}\n`)
+  writeFileSync(join(folder, 'google.yaml'), `${config}\nadmins: [boss@acme.com]\ngoogle:\n  allow: [acme.com, "*.acme.com"]\n  client: ${MEET}\n`)
 }
 
 const ACCOUNTS = {
@@ -35,7 +35,7 @@ const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).to
 const codes = new Map()
 const asked = [] // what the app wanted to be allowed, each time
 const PUBLIC = readFileSync('../server/google.go', 'utf8').match(/publicClient = "(.+)"/)[1]
-const MEET = '1-office.apps.googleusercontent.com' // of the office itself, for Google Meet
+const MEET = '1-office.apps.googleusercontent.com' // of the office itself
 const knows = (form) => [PUBLIC, MEET].includes(form.get('client_id')) ? !form.has('client_secret') : form.get('client_id') === 'client' && form.get('client_secret') === 'hush'
 let allowsMeet = false
 let kept = 'keep' // the permission that lasts, until it is revoked
@@ -49,7 +49,7 @@ const fake = createServer(async (req, res) => {
   if (url.pathname === '/revoke') { kept = 'new'; return json({}) }
   if (url.pathname === '/auth') {
     asked.push(url.searchParams.get('scope'))
-    if (/meetings/.test(asked.at(-1)) !== (url.searchParams.get('client_id') === MEET)) { res.writeHead(400); return res.end('wrong client') }
+    if (![MEET, 'client'].includes(url.searchParams.get('client_id'))) { res.writeHead(400); return res.end('wrong client') }
     res.writeHead(200, { 'content-type': 'text/html' })
     return res.end('<h1>Fake Google</h1>' + Object.keys(ACCOUNTS).map((who) => {
       const code = randomBytes(9).toString('hex')
