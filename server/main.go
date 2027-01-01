@@ -168,7 +168,8 @@ func routes(server *Server) http.Handler {
 	}
 	mux.HandleFunc("GET /api/link", server.serveLink)
 	if site := os.Getenv("OFFICE_SITE"); site != "" {
-		mux.HandleFunc("GET /{page...}", serveSite(site))
+		mux.HandleFunc("GET /{$}", serveSite(site))
+		mux.HandleFunc("GET /{page}", serveSite(site))
 	}
 
 	// Clients reach the video server through this one, so there is a single address to know.

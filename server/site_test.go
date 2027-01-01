@@ -18,8 +18,8 @@ func TestSite(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{page...}", serveSite(folder))
+	t.Setenv("OFFICE_SITE", folder)
+	mux := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"gluwa.com"}, nil).site.Config.Handler // with every other route
 	for path, want := range map[string]string{"/": "home", "/privacy": "privacy", "/google12ab.html": "mine", "/nothing": "", "/%2e%2e%2fsecret": "", "/%2e%2e%2fsecret.html": "", "/.env": "", "/a/b": ""} {
 		answer := httptest.NewRecorder()
 		mux.ServeHTTP(answer, httptest.NewRequest("GET", path, nil))
