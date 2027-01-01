@@ -176,7 +176,7 @@ export function Door() {
         <h1>{there.door.company}</h1>
         <p>{waiting ? 'Go on in your browser, then come back.' : 'This opens your browser.'}</p>
         {there.door.meet && <Typed text="This office uses Google Meet. On the next page, Google shows a box for Google Meet. Tick it, so you can start meetings here." done={() => setHinted(true)} />}
-        {there.door.meet && hinted && <label class="understood"><input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.currentTarget.checked)} /> I understand</label>}
+        {there.door.meet && hinted && <label class="understood"><input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.currentTarget.checked)} /> I understand: on Google's page I need to tick the permission to create Google meetings</label>}
         <button class="gold" disabled={!!there.door.meet && !understood}>{waiting ? 'Open the browser again' : 'Sign in with Google'}</button>
         <small>Guests need no Google account: open the link of your invitation, or go back and paste it.</small>
         <button type="button" class="plain" onClick={restart}>Another office</button>
