@@ -174,6 +174,7 @@ export function Door() {
         <h1>{there.door.company}</h1>
         <p>{waiting ? 'Go on in your browser, then come back.' : 'This opens your browser.'}</p>
         <button class="gold">{waiting ? 'Open the browser again' : 'Sign in with Google'}</button>
+        {there.door.meet && <p class="open">This office uses Google Meet. On Google's page, <b>tick the box for Google Meet</b>, so you can start meetings here.</p>}
         <small>Guests need no Google account: open the link of your invitation, or go back and paste it.</small>
         <button type="button" class="plain" onClick={restart}>Another office</button>
         <p class="problem" role="status">{notice}</p>

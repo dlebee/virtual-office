@@ -139,8 +139,10 @@ func serve() error {
 func routes(server *Server) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/door", func(w http.ResponseWriter, r *http.Request) {
+		_, google := server.auth.(*googleAuth)
 		respond(w, map[string]any{
 			"company": server.config.Company, "auth": server.auth.Describe(), "protocol": protocol, "version": version,
+			"meet": google && slices.Contains(server.config.Providers, "meet"), // signing in asks for Google Meet, too
 		})
 	})
 	mux.HandleFunc("GET /api/centerpiece/{n}", server.config.Centerpiece.serve)

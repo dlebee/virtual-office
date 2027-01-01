@@ -13,7 +13,7 @@ import { Extensions } from './extensions/panel'
 import { Face, LookPicker } from './face'
 import { GuestList } from './guests'
 import { Card, MeetingGrid } from './meeting'
-import { belong, sitIn, offer, joinLiveKit, switchProvider, openMeet, useMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, rest, me, microphone, notice, myself, openShared, removeSpot, session as current, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
+import { belong, sitIn, offer, joinLiveKit, switchProvider, openMeet, useMeet, meetMissing, addMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, rest, me, microphone, notice, myself, openShared, removeSpot, session as current, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
 import { areaAt, toOffset, areaName, fromOffset, layOut, type Plan, sizeName, spotName, standing } from './plan'
 import { howTo, JUMP, keys, watchReactions } from './reactions'
 import { Scene, type MapTarget, type Sign } from './scene'
@@ -459,6 +459,11 @@ export function OfficeView({ session }: { session: Session }) {
           {popup === 'places' && mine && <Places config={config} plan={plan} mine={mine} add={open('meeting')} close={close} />}
           {popup === 'meeting' && mine && <AddMeeting config={config} here={mine.area} close={close} areas={plan.areas.map((a) => a.id)} />}
           {popup === 'guests' && <GuestList session={session} close={close} />}
+          {meetMissing.value && <Popup label="Google Meet" close={() => { meetMissing.value = '' }}>
+            <p>You have not granted the <b>Google Meet</b> permission when you signed in, so this office cannot create a meeting for you yet.</p>
+            <button class="gold" onClick={() => void addMeet()}>Add the Google Meet permission</button>
+            <button class="plain" onClick={() => { meetMissing.value = '' }}>Not now</button>
+          </Popup>}
           {(notice.value || !mine) && <p class="notice" role="status">{notice.value || 'Walking in…'}</p>}
           {mine && <p class="where">
             {current?.provider && <strong class="call-provider" data-provider={current.provider} aria-live="polite">

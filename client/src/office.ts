@@ -4,7 +4,7 @@ import { Call } from './call'
 import * as chat from './chat'
 import { desktop } from './desktop'
 import { callSettings, useIn, volume, watchDevices } from './devices'
-import { encrypt, saveInside } from './keys'
+import { encrypt, savedMeet, saveInside } from './keys'
 import { reacted } from './reactions'
 import { Link, type Who } from './link'
 import { areaName } from './plan'
@@ -31,8 +31,19 @@ export const offer = signal<CallInfo>()
 export const switchProvider = (place: string, provider: 'livekit' | 'meet') => send({ type: 'provider', place, provider })
 /** Moves the call of everybody at the spot to Google Meet. */
 export async function useMeet(place: string) {
+  const now = session.value
+  // Who did not tick Google Meet when they signed in hears that first, and chooses to add it.
+  if (now?.you.email && !state.value?.canMeet && !savedMeet(now.server, now.you.email)) { meetMissing.value = place; return }
   if (!await connectMeet()) return
   switchProvider(place, 'meet')
+}
+/** The spot where somebody wanted Google Meet, but has not allowed it yet. */
+export const meetMissing = signal('')
+/** Asks Google for it, and then moves the call as they wanted. */
+export async function addMeet() {
+  const place = meetMissing.value
+  meetMissing.value = ''
+  if (place && await connectMeet()) switchProvider(place, 'meet')
 }
 /** The Meet that opened for us here, so it does so once, also if the office says it again. */
 let opened = ''

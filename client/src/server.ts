@@ -7,7 +7,7 @@ import type { Config } from './types'
 export type Session = { server: string; login: Login; config: Config; you: You }
 /** What the server knows about us. `name` is from Google, or the one of a guest. */
 export type You = { name?: string; email?: string; admin: boolean; guest: boolean }
-type Door = { company: string; protocol?: Protocol; version?: string; auth: { mode: string; salt: string } }
+type Door = { company: string; protocol?: Protocol; version?: string; auth: { mode: string; salt: string }; meet?: boolean }
 /** An office that answered. */
 export type Found = { server: string; door: Door }
 
