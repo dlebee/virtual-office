@@ -22,7 +22,7 @@ func TestDepartmentsHaveImages(t *testing.T) {
 	folder := t.TempDir()
 	write := func(name, text string) { ok(t, os.WriteFile(filepath.Join(folder, name), []byte(text), 0o600)) }
 	load := func(image string) (*Config, error) {
-		write("office.yaml", "company: X\nhallway_spots: [2]\nkeep_desks_days: 14\nchat_history: 100\nkeep_chats_days: 7\nshared_offices: { max: 0, desks: 4, spots: [] }\nteams:\n  - { name: Red, desks: 2, image: '"+image+"' }\n")
+		write("office.yaml", "company: X\nhallwaySpots: [2]\nkeepDesksDays: 14\nchatHistory: 100\nkeepChatsDays: 7\nsharedOffices: { max: 0, desks: 4, spots: [] }\nteams:\n  - { name: Red, desks: 2, image: '"+image+"' }\n")
 		return loadConfig(filepath.Join(folder, "office.yaml"))
 	}
 	write("red.svg", svg)
@@ -45,7 +45,7 @@ func TestDepartmentsHaveImages(t *testing.T) {
 		t.Errorf("the file: %d %v %s", w.Code, w.Header(), w.Body)
 	}
 
-	write("office.yaml", "company: X\nimage: red.svg\nkeep_desks_days: 14\nchat_history: 100\nkeep_chats_days: 7\n")
+	write("office.yaml", "company: X\nimage: red.svg\nkeepDesksDays: 14\nchatHistory: 100\nkeepChatsDays: 7\n")
 	config, err = loadConfig(filepath.Join(folder, "office.yaml"))
 	ok(t, err)
 	own := httptest.NewRecorder()
