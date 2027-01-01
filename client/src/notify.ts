@@ -4,7 +4,7 @@ import { chats, type Message, show, shown, unread, unreadCount, watchMessages } 
 import { desktop, looking } from './desktop'
 import { gifIn } from './gifs'
 import { forgetLogin, forgetMeet } from './keys'
-import { type Ask, asks, leave, leaveCall, notice, online, session, state } from './office'
+import { type Ask, asks, endMeetToo, leave, leaveCall, notice, online, session, state } from './office'
 import { areaName } from './plan'
 import { account, address, company, invitation, readInvitation, signedOutOf } from './server'
 import type { Devices } from './types'
@@ -138,12 +138,15 @@ effect(() => desktop.report({ name: company.value, image: image.value, email: ac
 desktop.onOpen(open)
 desktop.onEndCall((because) => void leaveCall(because))
 desktop.onForget?.(() => {
+  endMeetToo()
   leave()
   forgetLogin()
+  forgetMeet()
   account.value = address.value = company.value = ''
 })
 desktop.onSignOut?.(() => {
   const server = address.value
+  endMeetToo()
   leave()
   forgetLogin()
   forgetMeet()

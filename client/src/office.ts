@@ -50,13 +50,10 @@ export async function connectMeet() {
     return false
   }
 }
-export async function disconnectMeet() {
-  try {
-    await endMeet(session.value!)
-    notice.value = 'Google Meet is disconnected.'
-  } catch (error) {
-    notice.value = `Still connected: ${error instanceof Error ? error.message : error}`
-  }
+/** Signing out of the office ends its Google Meet, too: it is one session. Google forgets the permission as well. */
+export function endMeetToo() {
+  const now = session.peek()
+  if (now?.you.email) void endMeet(now).catch(() => {}) // without an answer, what this computer kept is gone anyway
 }
 export const joinLiveKit = (place: string) => send({ type: 'join-livekit', place })
 

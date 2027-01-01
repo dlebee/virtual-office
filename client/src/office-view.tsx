@@ -1,4 +1,4 @@
-import { PersonStanding, Armchair, ArrowLeftRight, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronDown, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X, UserCog } from 'lucide-preact'
+import { PersonStanding, Armchair, ArrowLeftRight, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronDown, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { looksOf } from './avatars'
 import { Badge, badgePicture } from './badge'
@@ -12,9 +12,8 @@ import { profile, saveProfile } from './door'
 import { Extensions } from './extensions/panel'
 import { Face, LookPicker } from './face'
 import { GuestList } from './guests'
-import { savedMeet } from './keys'
 import { Card, MeetingGrid } from './meeting'
-import { belong, sitIn, offer, joinLiveKit, switchProvider, openMeet, useMeet, connectMeet, disconnectMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, rest, me, microphone, notice, myself, openShared, removeSpot, session as current, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
+import { belong, sitIn, offer, joinLiveKit, switchProvider, openMeet, useMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, rest, me, microphone, notice, myself, openShared, removeSpot, session as current, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
 import { areaAt, toOffset, areaName, fromOffset, layOut, type Plan, sizeName, spotName, standing } from './plan'
 import { howTo, JUMP, keys, watchReactions } from './reactions'
 import { Scene, type MapTarget, type Sign } from './scene'
@@ -186,18 +185,6 @@ function Everybody({ close, choose, ...props }: OthersProps & { close: () => voi
 const meetingView = 'office.meetingView'
 const prefersMap = () => localStorage.getItem(meetingView) === 'map'
 
-/** Whose Google account makes the meetings. Joining one needs nothing. */
-function MeetSettings({ session, close }: { session: Session; close: () => void }) {
-  const connected = state.value?.canMeet || savedMeet(session.server, session.you.email ?? '')
-  return (
-    <Popup label="Google Meet" close={close}>
-      <p>{connected ? <>Connected as <b>{session.you.email}</b>. Meetings that you start are yours, in your Google account.</>
-        : 'Connect your Google account once, and you can move a call to Google Meet with one click. Joining needs no connection.'}</p>
-      <button class={connected ? '' : 'gold'} onClick={() => { close(); void (connected ? disconnectMeet() : connectMeet()) }}>{connected ? 'Disconnect' : 'Connect Google Meet'}</button>
-    </Popup>
-  )
-}
-
 export function OfficeView({ session }: { session: Session }) {
   const { config } = session
   const host = useRef<HTMLDivElement>(null)
@@ -207,7 +194,7 @@ export function OfficeView({ session }: { session: Session }) {
   const [chosen, setChosen] = useState('') // whom to do something with
   const [following, setFollowing] = useState('')
   const [reacting, setReacting] = useState(false)
-  const [popup, setPopup] = useState<Kind | 'places' | 'meet' | 'meeting' | 'avatar' | 'guests' | 'departments' | 'everybody'>()
+  const [popup, setPopup] = useState<Kind | 'places' | 'meeting' | 'avatar' | 'guests' | 'departments' | 'everybody'>()
   const now = state.value
   const layout = JSON.stringify([now?.shared ?? [], (now?.extra ?? []).map((s) => ({ ...s, until: 0 }))]) // only when it looks different
   const plan = useMemo(() => layOut(config, ...(JSON.parse(layout) as [string[], ExtraSpot[]])), [config, layout])
@@ -469,7 +456,6 @@ export function OfficeView({ session }: { session: Session }) {
         {other && <Wheel label={other.name} actions={actions} close={() => setChosen('')} />}
         <footer>
           {(popup === 'audioinput' || popup === 'audiooutput' || popup === 'videoinput') && <DeviceMenu kind={popup} close={close} />}
-          {popup === 'meet' && <MeetSettings session={session} close={close} />}
           {popup === 'places' && mine && <Places config={config} plan={plan} mine={mine} add={open('meeting')} close={close} />}
           {popup === 'meeting' && mine && <AddMeeting config={config} here={mine.area} close={close} areas={plan.areas.map((a) => a.id)} />}
           {popup === 'guests' && <GuestList session={session} close={close} />}
@@ -491,7 +477,6 @@ export function OfficeView({ session }: { session: Session }) {
                 <ArrowLeftRight size={17} /> Switch to {usingMeet ? 'LiveKit' : 'Google Meet'}
               </button>
             </span>}
-            {current && canSwitch && session.you.email && <IconButton label="Your Google Meet account" icon={UserCog} onClick={open('meet')} />}
             {meetCode ? <button class="gold" onClick={() => void openMeet(meetCode)}>Open Google Meet again</button>
               : usingMeet ? session.you.email && !now?.canMeet && <button class="gold" onClick={() => void useMeet(meeting)}>Connect Google Meet</button>
               : waiting ? <button class="gold" onClick={() => joinLiveKit(meeting)}>Join LiveKit</button>
