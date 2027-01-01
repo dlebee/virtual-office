@@ -55,6 +55,8 @@ with the right mouse button on a Mac, or with the wheel held down on Windows. Th
 
 **Walking.** WASD or the arrow keys, with Shift to run and Space to jump. Jump again right when you land, and you get faster with every hop. Jumping takes you over desks, tables, sofas and low walls, or onto them. Trees, shelves, the fountain and people stay in the way. Right-click or Control-click to choose Walk here, Run here, or an action for that place. Escape cancels. Stop beside your own chair to resume work in the last desk posture. The client remembers your choice of map or meeting grid. Stop on a meeting spot to join it and sit down.
 
+**Reactions.** Press R, then a number: R 1 waves, R 3 claps, R 9 dances. The number alone works, too. The smiley button shows all of them with their keys, and **Change keys** is in its middle.
+
 ## Versions
 
 The app and the server each speak a range of protocol versions, and get along if those meet. Otherwise the app says which

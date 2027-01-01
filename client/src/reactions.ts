@@ -50,4 +50,9 @@ export function bind(id: string, code: string) {
   keys.value = { ...others, [id]: code }
   localStorage.setItem(STORED, JSON.stringify(keys.value))
 }
+/** How to do it without the mouse. */
+export const howTo = (id: string) => {
+  const { emoji, name } = REACTIONS.find((r) => r.id === id)!
+  return keys.value[id] ? `${emoji} ${name}: press R, then ${keyName(keys.value[id])}` : ''
+}
 export const keyName = (code: string) => code.replace(/^(Digit|Key|Numpad)/, '')

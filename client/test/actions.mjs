@@ -19,12 +19,23 @@ await finish(async () => {
   await steady(ana)
   await ana.keyboard.press('r')
   await wheel(ana, 'Reactions').waitFor()
+  await wheel(ana, 'Reactions').getByRole('menuitem', { name: 'Clap R 3' }).waitFor() // it says how to do it with the keys
   await ana.screenshot({ path: 'test/reactions.png' })
   await wheel(ana, 'Reactions').getByRole('menuitem', { name: 'Clap' }).click()
   await Promise.all([ana, ben, cleo].map((page) => shows(page, 'Ana', '👏')))
   assert.equal(await ben.evaluate(() => window.office.scene.robots.get(window.office.state.value.people.find((p) => p.name === 'Ana').id).acting), 'Clap', 'the robot of Ana does not clap')
   await ben.screenshot({ path: 'test/reaction-seen.png' })
   await wheel(ana, 'Reactions').waitFor({ state: 'detached' })
+  const told = ana.getByRole('status').filter({ hasText: 'press R, then' })
+  await told.filter({ hasText: 'Clap: press R, then 3' }).waitFor()
+  await told.waitFor({ state: 'detached', timeout: 8000 })
+
+  // R and then the number does it, and has nothing to teach.
+  await ana.keyboard.press('r')
+  await ana.keyboard.press('5')
+  await Promise.all([ana, ben, cleo].map((page) => shows(page, 'Ana', '😂')))
+  await wheel(ana, 'Reactions').waitFor({ state: 'detached' })
+  assert.equal(await told.count(), 0, 'it explains the keys to who just used them')
 
   // Another key for one of them. It takes the key from whatever had it.
   await ana.keyboard.press('r')

@@ -16,7 +16,7 @@ import { savedMeet } from './keys'
 import { Card, MeetingGrid } from './meeting'
 import { belong, sitIn, offer, joinLiveKit, switchProvider, openMeet, useMeet, connectMeet, disconnectMeet, addSpot, call, callChanges, camera, changePosture, giveUpDesk, isAtDesk, go, goBack, answered, asks, ghost, invite, leave, leaveGhost, react, rest, me, microphone, notice, myself, openShared, removeSpot, session as current, state, toggle, walked, watchGoing, watchWalks, wear } from './office'
 import { areaAt, toOffset, areaName, fromOffset, layOut, type Plan, sizeName, spotName, standing } from './plan'
-import { JUMP, keys, watchReactions } from './reactions'
+import { howTo, JUMP, keys, watchReactions } from './reactions'
 import { Scene, type MapTarget, type Sign } from './scene'
 import type { Session } from './server'
 import { scrolled } from './side-by-side'
@@ -342,6 +342,13 @@ export function OfficeView({ session }: { session: Session }) {
     return () => window.removeEventListener('keydown', press)
   }, [scene])
 
+  const pickReaction = (id: string, clicked: boolean) => {
+    react(id)
+    const told = clicked && howTo(id)
+    if (!told) return
+    notice.value = told
+    setTimeout(() => { if (notice.value === told) notice.value = '' }, 4000)
+  }
   // Meets at the closest free 1:1 and invites them, or invites them to where we are.
   const meet = (id: string) => {
     if (mine?.spot) return invite(id)
@@ -458,7 +465,7 @@ export function OfficeView({ session }: { session: Session }) {
         {target && !inGrid && <Wheel label="Map actions" actions={choices} close={() => setTarget(undefined)}>
           <button onClick={() => setTarget(undefined)}>Cancel</button>
         </Wheel>}
-        {reacting && <ReactionWheel pick={react} close={() => setReacting(false)} />}
+        {reacting && <ReactionWheel pick={pickReaction} close={() => setReacting(false)} />}
         {other && <Wheel label={other.name} actions={actions} close={() => setChosen('')} />}
         <footer>
           {(popup === 'audioinput' || popup === 'audiooutput' || popup === 'videoinput') && <DeviceMenu kind={popup} close={close} />}

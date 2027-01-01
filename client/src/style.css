@@ -181,6 +181,8 @@ nav .gold { display: flex; align-items: center; gap: 7px; height: 44px; }
 .wheel > button span { font-size: 28px; line-height: 1.15; }
 .wheel > button:hover:not(:disabled), .wheel > button:focus-visible { background: #ffffff2e; }
 .hub { position: absolute; inset: 0; margin: auto; width: max-content; height: max-content; max-width: 120px; color: #fff; font-size: 17px; text-align: center; }
+.wheel i { width: auto; height: auto; margin: 0; font-style: normal; white-space: nowrap; }
+.hub p { margin: 0 0 10px; font-size: 13px; line-height: 1.5; }
 .hub button { color: var(--ink); font-size: 13px; }
 kbd { padding: 0 6px; border-radius: 5px; background: #ffffff33; font: 600 11px/1.5 system-ui, sans-serif; }
 .keys button { display: flex; align-items: center; justify-content: space-between; border-radius: 10px; padding: 5px 12px; }
