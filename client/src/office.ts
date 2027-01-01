@@ -9,7 +9,7 @@ import { reacted } from './reactions'
 import { Link, type Who } from './link'
 import { areaName } from './plan'
 import { watchPresence } from './presence'
-import { allowMeet, endMeet, type Session } from './server'
+import { allowMeet, type Session } from './server'
 import type { CallInfo, Offset, Person, State } from './types'
 
 // What is going on in the office we are in, and what we can do there.
@@ -49,11 +49,6 @@ export async function connectMeet() {
     notice.value = `No Google Meet: ${error instanceof Error ? error.message : error}`
     return false
   }
-}
-/** Signing out of the office ends its Google Meet, too: it is one session. Google forgets the permission as well. */
-export function endMeetToo() {
-  const now = session.peek()
-  if (now?.you.email) void endMeet(now).catch(() => {}) // without an answer, what this computer kept is gone anyway
 }
 export const joinLiveKit = (place: string) => send({ type: 'join-livekit', place })
 

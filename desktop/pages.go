@@ -360,6 +360,9 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 		return nil, s.openMeet(address, s.profileOf(o), func() { page.send("endCall", "you closed Google Meet") })
 	case "closeMeet":
 		s.endMeet(o)
+	case "signOut": // from the office itself; the same as in its settings
+		s.endMeet(o)
+		s.signOut(o.ID)
 	case "signInWithGoogle":
 		var ask struct {
 			Client, Nonce string

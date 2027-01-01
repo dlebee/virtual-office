@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
 import { desktop } from './desktop'
-import { forgetLogin, forgetMeet, fromInvitation, fromPassword, type Login, newNonce, savedLogin, savedMeet, saveLogin, saveMeet } from './keys'
+import { forgetLogin, forgetMeet, fromInvitation, fromPassword, type Login, newNonce, savedLogin, savedMeet, keptMeet, saveLogin, saveMeet } from './keys'
 import { app, checkVersions, type Protocol } from './protocol'
 import type { Config } from './types'
 
@@ -147,9 +147,15 @@ export async function allowMeet({ server, login, you: { email = '' } }: Session,
   if (grant) saveMeet({ server, email, grant })
 }
 
-export async function endMeet({ server, login, you: { email = '' } }: Session) {
-  await post(server, 'meet', { token: login.token, grant: savedMeet(server, email), forget: true })
-  forgetMeet()
+/**
+ * Signing out of the office ends its Google Meet, too: it is one session. Google forgets the permission as well. Also for
+ * who did not walk in yet. Without an answer, what this computer kept is gone anyway.
+ */
+export function endMeetToo() {
+  const login = savedLogin()
+  if (!login || login.guest) return
+  const kept = keptMeet()
+  void post(login.server, 'meet', { token: login.token, grant: kept?.server === login.server ? kept.grant : undefined, forget: true }).catch(() => {})
 }
 
 export async function finishGoogle({ server, door }: Found, google: GoogleSignIn) {

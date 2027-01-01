@@ -77,6 +77,7 @@
     report: (status) => void call('report', status),
     notify: (message) => void call('notify', message),
     openMeet: (name) => call('openMeet', name), closeMeet: () => void call('closeMeet'),
+    signOut: () => void call('signOut'),
     onDevices: on('devices'), setDevices: (part) => void call('devices', part),
     startCall: () => call('startCall'),
     callEnded: () => void call('callEnded'),

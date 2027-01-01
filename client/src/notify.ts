@@ -4,9 +4,9 @@ import { chats, type Message, show, shown, unread, unreadCount, watchMessages } 
 import { desktop, looking } from './desktop'
 import { gifIn } from './gifs'
 import { forgetLogin, forgetMeet } from './keys'
-import { type Ask, asks, endMeetToo, leave, leaveCall, notice, online, session, state } from './office'
+import { type Ask, asks, leave, leaveCall, notice, online, session, state } from './office'
 import { areaName } from './plan'
-import { account, address, company, invitation, readInvitation, signedOutOf } from './server'
+import { account, address, company, endMeetToo, invitation, readInvitation, signedOutOf } from './server'
 import type { Devices } from './types'
 
 /**
@@ -40,6 +40,8 @@ export type Shell = {
   openMeet?(code: string): Promise<void>
   /** Meet inside the window goes away. In a browser it stays, as that is not ours. */
   closeMeet?(): void
+  /** Signs this person out of the office: their sign-in, their Google Meet, and Google for it. */
+  signOut?(): void
   /** The microphone and the camera are off. May come more than once. */
   callEnded(): void
   /**

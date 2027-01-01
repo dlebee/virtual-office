@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { AVATARS, looksOf } from './avatars'
 import { DepartmentPicker, departments } from './departments'
-import { isAlone, keyFor } from './desktop'
+import { desktop, isAlone, keyFor } from './desktop'
 import { LookPicker } from './face'
 import { forgetLogin, savedLogin, wasInside } from './keys'
 import type { Who } from './link'
@@ -222,6 +222,7 @@ export function Door() {
       <LookPicker look={look} shown={looksOf([{ id: '', ...look }]).get('')!} picked={setLook} />
       <button class="gold">Walk in</button>
       <button type="button" class="plain" onClick={() => {
+        if (desktop.signOut && !found.you.guest) return desktop.signOut() // everything of this person here, also at Google
         forgetLogin()
         notice.value = company.value = address.value = account.value = ''
         setFound(undefined)

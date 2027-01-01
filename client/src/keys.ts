@@ -74,8 +74,9 @@ export const forgetLogin = () => localStorage.removeItem(LOGIN)
 // Our permission for Google Meet. Only the office that sealed it can use it, and only for this account.
 const MEET = keyFor('office.meet')
 type MeetGrant = { server: string; email: string; grant: string }
+export const keptMeet = () => JSON.parse(localStorage.getItem(MEET) ?? 'null') as MeetGrant | null
 export function savedMeet(server: string, email: string) {
-  const kept = JSON.parse(localStorage.getItem(MEET) ?? 'null') as MeetGrant | null
+  const kept = keptMeet()
   return kept?.server === server && kept.email === email ? kept.grant : undefined
 }
 export const saveMeet = (kept: MeetGrant) => localStorage.setItem(MEET, JSON.stringify(kept))
