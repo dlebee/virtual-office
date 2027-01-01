@@ -212,3 +212,8 @@ kbd { padding: 0 6px; border-radius: 5px; background: #ffffff33; font: 600 11px/
 .extensions code { display: block; font-size: 12px; background: #fff; padding: 5px; border-radius: 6px; }
 .extensions summary { cursor: pointer; }
 .extensions section > div > span { display: flex; gap: 4px; }
+
+.typed { min-height: 4.2em; font-weight: 600; }
+.typed .caret { display: inline-block; width: 2px; height: 1em; margin-left: 2px; background: currentColor; vertical-align: text-bottom; animation: caret .8s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+button.gold:disabled { opacity: .45; cursor: default; }

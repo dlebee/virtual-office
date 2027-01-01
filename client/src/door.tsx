@@ -23,6 +23,7 @@ export function Door() {
   const [password, setPassword] = useState('')
   const [there, setThere] = useState<Found>() // an office that needs more than a password
   const [waiting, setWaiting] = useState(false) // for the browser
+  const [hinted, setHinted] = useState(false) // they read what to tick at Google
   const visit = useRef(0) // the last time that we went to Google
   const [code, setCode] = useState('')
   const [known] = useState(profile)
@@ -173,8 +174,8 @@ export function Door() {
       <form class="door" onSubmit={(e) => { e.preventDefault(); void toGoogle() }}>
         <h1>{there.door.company}</h1>
         <p>{waiting ? 'Go on in your browser, then come back.' : 'This opens your browser.'}</p>
-        <button class="gold">{waiting ? 'Open the browser again' : 'Sign in with Google'}</button>
-        {there.door.meet && <p class="open">This office uses Google Meet. On Google's page, <b>tick the box for Google Meet</b>, so you can start meetings here.</p>}
+        {there.door.meet && <Typed text="This office uses Google Meet. On the next page, Google shows a box for Google Meet. Tick it, so you can start meetings here." done={() => setHinted(true)} />}
+        <button class="gold" disabled={!!there.door.meet && !hinted}>{waiting ? 'Open the browser again' : 'Sign in with Google'}</button>
         <small>Guests need no Google account: open the link of your invitation, or go back and paste it.</small>
         <button type="button" class="plain" onClick={restart}>Another office</button>
         <p class="problem" role="status">{notice}</p>
@@ -231,4 +232,16 @@ export function Door() {
       <p class="problem" role="status">{notice}</p>
     </form>
   )
+}
+
+/** Writes a message letter by letter, as somebody would, so people read it before they go on. */
+function Typed({ text, done }: { text: string; done: () => void }) {
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const [shown, setShown] = useState(still ? text.length : 0)
+  useEffect(() => {
+    if (shown >= text.length) return done()
+    const timer = setTimeout(() => setShown(shown + 1), '.,'.includes(text[shown - 1]) ? 260 : 24)
+    return () => clearTimeout(timer)
+  }, [shown])
+  return <p class="open typed" aria-label={text}>{text.slice(0, shown)}{shown < text.length && <span class="caret" />}</p>
 }
