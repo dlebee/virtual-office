@@ -233,13 +233,17 @@ func (s *offices) add(link string) {
 	})
 }
 
-// signOut keeps the office in the list, and lets somebody else sign in there.
+// signOut keeps the office in the list, and lets somebody else sign in there. Who was signed in to Google for its Meet
+// is signed out of that as well: the next person gets a profile of their own.
 func (s *offices) signOut(id int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if o := s.find(id); o != nil {
-		o.page.send("signOut", nil)
-	}
+	profile := ""
+	defer func() { s.forgetProfile(profile) }()
+	s.update(func() {
+		if o := s.find(id); o != nil {
+			o.page.send("signOut", nil)
+			profile, o.Profile = o.Profile, ""
+		}
+	})
 }
 
 func (s *offices) remove(id int) {

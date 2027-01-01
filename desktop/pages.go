@@ -248,6 +248,12 @@ func (s *site) railCall(ctx context.Context, what string, body []byte) (any, err
 	case "sideBySide":
 		s.sideBySide(id != 0)
 	case "signOut":
+		s.mu.Lock()
+		o := s.find(id)
+		s.mu.Unlock()
+		if o != nil {
+			s.endMeet(o) // before its Google profile goes
+		}
 		s.signOut(id)
 	case "remove":
 		s.remove(id)
