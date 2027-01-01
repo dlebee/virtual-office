@@ -1,4 +1,0 @@
-CONTEXT=dev/personal
-# An A record to the worker personal-w2, proxied by Cloudflare. Calls go straight to the workers, not over the name.
-NAME=demo-office.mslink.net
-FRONT=caddy # until the name points to the ingress of this cluster

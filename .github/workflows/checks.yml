@@ -1,0 +1,61 @@
+name: checks
+
+# The tests, for pull requests and for main. All on GitHub's own Macs: code from others never runs on ours. That one is only
+# for releases, see client.yml. Nothing here has a secret, or may write.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: server/go.mod, cache: false}
+      - run: cd server && go vet ./... && go test -race ./...
+
+  app:
+    name: App
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - *go
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: {node-version: 26, package-manager-cache: false}
+      - run: packaging/build-client.sh 0.0.0-check
+      - name: Test it, and check that it compiles for Windows
+        run: |
+          cd desktop
+          go vet ./... && go test ./...
+          for arch in amd64 arm64; do GOOS=windows GOARCH=$arch CGO_ENABLED=0 go vet -tags production .; done
+
+  office:
+    name: Office in the browser
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - *go
+      - *node
+      - run: brew install livekit
+      - run: cd client && npm ci --no-audit --no-fund && npx tsc -b && npm test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with: {name: pictures, path: client/test/failed-*.png, if-no-files-found: ignore}

@@ -1,6 +1,7 @@
-# More LiveKit servers for an office, next to the one in its own VM: livekit-0, livekit-1, and so on, each on another host.
+# The LiveKit servers of an office: livekit-0, livekit-1, and so on, each on another host. An office can have a livekit.yaml
+# of its own instead, for example for workers without Docker.
 # The office passes on how calls are set up, so only it reaches port 7880. Sound and pictures go straight to each server.
-# livekit.sh puts this there. The version is the same as in setup.sh.
+# livekit.sh puts this there.
 apiVersion: kevaso/v1
 kind: EgressPolicy
 metadata: { name: livekit, namespace: office }
@@ -32,7 +33,7 @@ spec:
       limits: { cpu: 4, memory: 2Gi }
     ports:
       - { name: setup, port: 7880 }
-      - { name: media-tcp, port: 7895 } # not those of the office's own LiveKit, which may be on the same host
+      - { name: media-tcp, port: 7895 }
       - { name: media-udp, port: 7896, protocol: UDP }
     services:
       - ports: [{ port: setup, allowFrom: [office] }]

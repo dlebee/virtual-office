@@ -149,10 +149,8 @@ await finish(async () => {
   const onCouch = await me.evaluate(() => { const { scene, me } = window.office; const { x, z } = scene.robots.get(me.value).root.position; return { x, z } })
   assert.ok(couch.seats.some((s) => Math.hypot(s.x - onCouch.x, s.z - onCouch.z) < 0.1), `not on a cushion: ${JSON.stringify(onCouch)}`)
   await showMap(me)
-  const row = couch.seats.find((s) => Math.hypot(s.x - onCouch.x, s.z - onCouch.z) < 0.1)
-  await across(row.x + Math.sin(row.facing) * 1.3) // out of the armchair, along the tables, and out at the front
-  await along(couch.rug.z + couch.rug.d / 2 - 0.9)
-  await across(couch.rug.x - couch.rug.w / 2 - 1)
+  // Out of the armchair and around the tables in one go: whoever stops on the way sits down again.
+  await me.evaluate((to) => window.office.scene.headFor(to, false), { x: couch.rug.x - couch.rug.w / 2 - 1, z: couch.rug.z + couch.rug.d / 2 - 0.9 })
   await at(ben, 'Me', '')
   assert.equal((await where(me, 'Me')).area, 'engineering')
   await silent(me, 'Me beside the couch')

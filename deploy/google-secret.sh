@@ -2,8 +2,10 @@
 # Takes the secret of our Google client from Bitwarden, for the server: deploy.sh puts google.env there.
 # Asks for the Bitwarden password itself, looks only at entries that match a few words, shows no secret, and locks again.
 set -euo pipefail
-cd "$(dirname "$0")"
-CLIENT=469043082480-k75gjfrulrcmq6dhbvqghhni2d8b7197.apps.googleusercontent.com
+#   ./google-secret.sh OFFICE    the folder of the office; its file `where` says which client, in GOOGLE_CLIENT
+cd "${1:?which folder has the settings of the office?}"
+. ./where
+CLIENT=${GOOGLE_CLIENT:?put GOOGLE_CLIENT=... in the file where}
 echo "Unlock Bitwarden to get the Google client secret. Only that one value is taken."
 BW_SESSION=$(bw unlock --raw); export BW_SESSION
 trap 'bw lock >/dev/null 2>&1 || true' EXIT
@@ -24,5 +26,5 @@ if len(ours) != 1:
     sys.exit("Found %d possible secrets, need exactly one. Entries: %s" % (len(ours), ", ".join(sorted({found[s][0] for s in ours})) or "none"))
 with open(os.open("google.env", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
     file.write("OFFICE_GOOGLE_CLIENT_ID=%s\nOFFICE_GOOGLE_CLIENT_SECRET=%s\n" % (sys.argv[1], ours[0]))
-print("Saved from the entry \"%s\" in deploy/google.env, which stays out of git." % found[ours[0]][0])
+print("Saved from the entry \"%s\" in google.env. Never put that in git." % found[ours[0]][0])
 ' "$CLIENT"

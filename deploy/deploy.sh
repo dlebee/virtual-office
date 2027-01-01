@@ -1,31 +1,31 @@
 #!/bin/sh
 # Builds the server and puts it on Kevaso. Needs the vault that has the kvo login to be open.
-# OFFICE is a folder here: demo or gluwa. It says where that office is, and has its settings.
+# OFFICE is a folder with the settings of one office, such as a private repository of your own. Begin with a copy of example/.
 #   ./deploy.sh OFFICE          build, copy, restart
 #   ./deploy.sh OFFICE setup    also create the VM and install what it needs (safe to repeat)
 set -eu
+office=$(cd "${1:?which folder has the settings of the office?}" && pwd)
 cd "$(dirname "$0")"
-office=${1:?which office: demo or gluwa}
-. "./$office/where"
+. "$office/where"
 kvo() { command kvo "$@" --context "$CONTEXT"; }
 vm() { command kvo exec silo office -n office --context "$CONTEXT" -- "$@"; }
 
-# Who may say where people come from: the ingress of the cluster, or Caddy next to the office. Cloudflare is before both.
-address=127.0.0.1:8090 proxies=127.0.0.0/8,::1/128
-[ "$FRONT" != ingress ] || address=:80 proxies=10.64.0.0/16,173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32
+# Who may say where people come from: the ingress of the cluster, and Cloudflare before it (cloudflare.com/ips).
+address=:80 proxies=10.64.0.0/16,173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32
 
 build=$(mktemp -d); mkdir "$build/srv"; trap 'rm -rf "$build"' EXIT
 (cd ../server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -X main.version=$(git describe --always --dirty)" -o "$build/srv/office.new" .)
 cp "$office"/*.glb "$build/srv/" 2>/dev/null || true # its 3D models, if it has any
 for image in "$office"/*.png "$office"/*.jpg "$office"/*.webp "$office"/*.svg; do [ ! -e "$image" ] || cp "$image" "$build/srv/"; done # logos
 mkdir "$build/srv/site"; cp "$office"/site/*.html "$build/srv/site/" 2>/dev/null || true # its web pages, if it has any
-cp "$office/office.yaml" "$build/srv/office.yaml" # this office's own settings; not in git, as it has people's addresses
-install -m 600 google.env "$build/srv/google.env" # from google-secret.sh; not in git
+cp "$office/office.yaml" "$build/srv/office.yaml" # has people's addresses, so keep that folder private
+install -m 600 "$office/google.env" "$build/srv/google.env" # from google-secret.sh; never in git
 
 if [ "${2:-}" = setup ]; then
   kvo apply -f "$office/silo.yaml"
   until vm true 2>/dev/null; do sleep 2; done
-  vm sh -s "$NAME" "$FRONT" < setup.sh
+  vm sh -s < setup.sh
+  [ ! -e "$office/ingress.yaml" ] || kvo apply -f "$office/ingress.yaml"
 fi
 COPYFILE_DISABLE=1 tar czf - --no-xattrs -C "$build/srv" . | vm sh -c '
   set -eu

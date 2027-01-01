@@ -7,7 +7,7 @@ others. Companies run their own.
 - `client/`: what people see (Preact and Three.js).
 - `desktop/`: the app around it (Go). Wails makes its window on macOS and Windows. On Linux it is a window of Chrome or
   Chromium, as the WebKit of Ubuntu and Debian has no calls.
-- `deploy/`: how to host the server.
+- `deploy/`: how to host the server on Kevaso. The settings of your office are in a folder of your own, like `deploy/example/`.
 
 See [Boards in the office](BOARDS.md) for personal and shared 3D boards, Pocket Gecko and GitHub extensions.
 
@@ -87,7 +87,7 @@ meeting is on one server, for everybody in it, and a new one starts where the le
 the server has to pass on, those of other offices too. The office sets up every call, so apps notice nothing, and only the
 office has to reach the address in the list. Sound and pictures go straight to each server, which needs its own public
 UDP and TCP port. When a server is gone, its meetings go on at another one after about a second. On Kevaso,
-`deploy/livekit.sh gluwa 2` starts two more as a silo set.
+`deploy/livekit.sh OFFICE 2` starts two more as a silo set.
 
 **Google Meet.** Use `OFFICE_AUTH=google` with the desktop client. Enable the Google Meet REST API in the OAuth
 client's Cloud project and allow `https://www.googleapis.com/auth/meetings.space.created` on the consent screen.
@@ -175,8 +175,7 @@ Not part of that license, and no permission to use them:
 
 - The name "3D Virtual Office" and its logo, in `brand/` and in the icons of the app. Run the app and the server as they are
   with them; give a changed version that you share a name and a logo of its own.
-- The names and logos of others, which belong to them: Creditcoin and Gluwa in `deploy/gluwa/` and `map/centerpieces/`.
-  Google, LiveKit, GIPHY and KLIPY are trademarks of their owners.
+- The names and logos of others, which belong to them: Google, LiveKit, GIPHY and KLIPY are trademarks of their owners.
 
 Would the AGPL not work for your company, or do you want help with running an office? Ask in an
 [issue](https://github.com/dlebee/virtual-office/issues). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).

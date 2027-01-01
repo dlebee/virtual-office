@@ -6,8 +6,8 @@ import { enter, finish, folder, launch, open, signIn, startOffice } from './setu
 
 await finish(async () => {
   const config = join(folder, 'boards.yaml')
-  for (const name of ['gluwa.glb', 'creditcoin.glb']) copyFileSync('../deploy/gluwa/' + name, join(folder, name))
-  writeFileSync(config, readFileSync('../server/office.yaml', 'utf8') + '\ncenterpiece: { models: [gluwa.glb, creditcoin.glb], hologram: true }\nboards:\n  - { source: pocket-gecko, tokens: [spacecoin-2, creditcoin-2, ethereum, bitcoin], place: square-nw }\n  - { source: world-clock, tokens: [central, pacific], place: square-ne }\n')
+  for (const [name, prop] of [['one.glb', 'tree'], ['two.glb', 'fountain']]) copyFileSync(`src/props/${prop}.glb`, join(folder, name))
+  writeFileSync(config, readFileSync('../server/office.yaml', 'utf8') + '\ncenterpiece: { models: [one.glb, two.glb], hologram: true }\nboards:\n  - { source: pocket-gecko, tokens: [spacecoin-2, creditcoin-2, ethereum, bitcoin], place: square-nw }\n  - { source: world-clock, tokens: [central, pacific], place: square-ne }\n')
   const page = await open(await launch(), await startOffice(8200, { env: { OFFICE_CONFIG: config } }))
   page.setDefaultTimeout(7500)
   const calls = []
@@ -113,7 +113,7 @@ await finish(async () => {
   await page.waitForTimeout(400)
   await click('Close extensions')
   await page.waitForTimeout(400)
-  await page.screenshot({ path: 'test/gluwa-boards.png' })
+  await page.screenshot({ path: 'test/own-boards.png' })
   await click('Extensions')
   await page.getByText(/Office · Pocket Gecko/).click()
   await click('Disable')

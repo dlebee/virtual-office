@@ -1,4 +1,4 @@
-# The office on Kevaso: one VM with a public address. Nothing else uses these ports on that worker.
+# The office on Kevaso: one VM. People reach it through the ingress, and the calls are in livekit.yaml.
 apiVersion: kevaso/v1
 kind: Namespace
 metadata: { name: office }
@@ -26,9 +26,5 @@ spec:
     - { name: media-tcp, port: 7891 }
     - { name: media-udp, port: 7892, protocol: UDP }
   services:
-    - name: public
-      type: HostPort
-      hostPort: { worker: external }
-      ports: [{ port: http }, { port: https }, { port: media-tcp }, { port: media-udp }]
     - name: web # for the ingress, see ingress.yaml
       ports: [{ port: http }]

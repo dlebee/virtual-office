@@ -3,10 +3,10 @@
 #   ./livekit.sh OFFICE NUMBER
 # The office and the servers share a key. It is made here, goes to both, and is never shown.
 set -eu
+office=$(cd "${1:?which folder has the settings of the office?}" && pwd)
 cd "$(dirname "$0")"
-office=${1:?which office: demo or gluwa}
 number=${2:?how many servers}
-. "./$office/where"
+. "$office/where"
 kvo() { command kvo "$@" --context "$CONTEXT"; }
 vm() { command kvo exec silo office -n office --context "$CONTEXT" -- "$@"; }
 

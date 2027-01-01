@@ -22,13 +22,13 @@ function build() {
   copyFileSync('test/signin/main.go', join(app, 'signin/main.go'))
   execFileSync('go', ['build', '-o', 'sign-in', './signin'], { cwd: app, stdio: 'inherit' })
   const config = readFileSync('../server/office.yaml', 'utf8').replace('call_providers: [livekit]', 'call_providers: [livekit, meet]').replace(/^(admins|google):.*\n(^[ \t]+.*\n)*/gm, '')
-  writeFileSync(join(folder, 'google.yaml'), `${config}\nadmins: [boss@gluwa.com]\ngoogle:\n  allow: [gluwa.com, "*.gluwa.com"]\n`)
+  writeFileSync(join(folder, 'google.yaml'), `${config}\nadmins: [boss@acme.com]\ngoogle:\n  allow: [acme.com, "*.acme.com"]\n`)
 }
 
 const ACCOUNTS = {
-  Alex: { sub: '1', email: 'alex@gluwa.com', hd: 'gluwa.com', name: 'Alex' },
-  Boss: { sub: '2', email: 'boss@gluwa.com', hd: 'gluwa.com', name: 'Boss' },
-  Evil: { sub: '3', email: 'eve@evilgluwa.com', hd: 'evilgluwa.com', name: 'Eve' },
+  Alex: { sub: '1', email: 'alex@acme.com', hd: 'acme.com', name: 'Alex' },
+  Boss: { sub: '2', email: 'boss@acme.com', hd: 'acme.com', name: 'Boss' },
+  Evil: { sub: '3', email: 'eve@evilacme.com', hd: 'evilacme.com', name: 'Eve' },
 }
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64url')
@@ -113,7 +113,7 @@ await finish(async () => {
   await boss.getByRole('button', { name: 'Sign in with Google' }).waitFor(); await shot(boss, '02-google')
   boss.leaving = true
   const no = await toBrowser(boss, 'Evil'); await shot(no, '04-back-to-app')
-  await boss.getByText('evilgluwa.com) is not on the list').waitFor(); await shot(boss, '03-refused')
+  await boss.getByText('evilacme.com) is not on the list').waitFor(); await shot(boss, '03-refused')
   boss.leaving = false
   await toBrowser(boss, 'Boss')
   await boss.locator('input[name=computer]').waitFor(); assert.equal(await boss.getByLabel('Your name').inputValue(), 'Boss')
@@ -209,7 +209,7 @@ await finish(async () => {
   for (const page of [boss, guest]) { await page.getByText('Open Google Meet again').waitFor(); await silent(page, 'whoever is in Meet') }
   for (const page of [boss, guest]) await until(page, 'it opens for everybody there', () => window.opened?.join() === 'abc-defg-hij')
   assert.equal(await mac.evaluate(() => window.opened), undefined, 'it opened for somebody who is not at the spot')
-  await boss.getByRole('button', { name: 'Google Meet settings' }).click(); await boss.getByText('Connected as boss@gluwa.com').waitFor()
+  await boss.getByRole('button', { name: 'Google Meet settings' }).click(); await boss.getByText('Connected as boss@acme.com').waitFor()
   await shot(boss, '17-meet')
   await boss.getByRole('button', { name: 'Google Meet settings' }).click()
   assert.equal(await guest.evaluate(() => window.opened.length), 1, 'it opened again by itself')

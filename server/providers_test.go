@@ -24,7 +24,7 @@ func TestProviderConfig(t *testing.T) {
 }
 
 func TestSpotProviders(t *testing.T) {
-	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"gluwa.com"}, nil)
+	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"acme.com"}, nil)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/spaces" {
 			respond(w, map[string]string{"name": "spaces/test", "meetingCode": "abc-defg-hij"})
@@ -94,7 +94,7 @@ func TestSpotProviders(t *testing.T) {
 }
 
 func TestMeetWalkIn(t *testing.T) {
-	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"gluwa.com", "alex@gmail.com"}, []string{"boss@gluwa.com"})
+	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"acme.com", "alex@gmail.com"}, []string{"boss@acme.com"})
 	o.config.Providers = []string{"meet"}
 	admin := o.signInAs(boss, "").Token
 	o.allowMeet(admin, boss)
@@ -169,7 +169,7 @@ func (o *testOffice) allowMeet(token string, is map[string]any) {
 }
 
 func TestMeetKeepsNobodyOut(t *testing.T) {
-	o := openOffice(t, fakeGoogleWithScope(t, "openid email profile"), memoryStore{}, []string{"gluwa.com"}, nil)
+	o := openOffice(t, fakeGoogleWithScope(t, "openid email profile"), memoryStore{}, []string{"acme.com"}, nil)
 	o.config.Providers = []string{"meet", "livekit"}
 	in := o.signInAs(boss, "")
 	if in.Status != http.StatusOK {
@@ -199,7 +199,7 @@ func TestMeetKeepsNobodyOut(t *testing.T) {
 }
 
 func TestMeetIsOfTheSamePerson(t *testing.T) {
-	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"gluwa.com"}, nil)
+	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"acme.com"}, nil)
 	o.config.Providers = []string{"livekit", "meet"}
 	login := o.login(o.site.URL, alex)
 	login.Token = o.signInAs(boss, "").Token
@@ -213,7 +213,7 @@ func TestMeetIsOfTheSamePerson(t *testing.T) {
 }
 
 func TestCallWhenGoogleFails(t *testing.T) {
-	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"gluwa.com"}, nil)
+	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"acme.com"}, nil)
 	api := httptest.NewServer(http.NotFoundHandler())
 	defer api.Close()
 	o.meetAPI = api.URL + "/"
@@ -230,7 +230,7 @@ func TestCallWhenGoogleFails(t *testing.T) {
 func TestMeetIsRemembered(t *testing.T) {
 	google := newFakeGoogle(t)
 	open := func() *testOffice {
-		o := openOffice(t, google, memoryStore{}, []string{"gluwa.com"}, nil)
+		o := openOffice(t, google, memoryStore{}, []string{"acme.com"}, nil)
 		o.config.Providers = []string{"livekit", "meet"}
 		return o
 	}

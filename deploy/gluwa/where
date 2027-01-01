@@ -1,3 +1,0 @@
-CONTEXT=dev/gluwa-david-dev-setup
-NAME=vo.gluwadev.xyz
-FRONT=ingress

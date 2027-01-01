@@ -53,7 +53,7 @@ func (i invitation) use() Login {
 }
 
 func guestOffice(t *testing.T, store Store) (*testOffice, string) {
-	o := openOffice(t, newFakeGoogle(t), store, []string{"gluwa.com"}, []string{"boss@gluwa.com"})
+	o := openOffice(t, newFakeGoogle(t), store, []string{"acme.com"}, []string{"boss@acme.com"})
 	return o, o.signInAs(boss, "").Token
 }
 
@@ -79,7 +79,7 @@ func TestOnlyAdminsInvite(t *testing.T) {
 		}
 	}
 	line := o.line(admin, sam.id)
-	if line == nil || line.By != "boss@gluwa.com" || line.Name != "Sam" || line.Full != "Sam Miller" || line.State != "joined" || time.Until(time.UnixMilli(line.Until)).Round(time.Hour) != 7*24*time.Hour {
+	if line == nil || line.By != "boss@acme.com" || line.Name != "Sam" || line.Full != "Sam Miller" || line.State != "joined" || time.Until(time.UnixMilli(line.Until)).Round(time.Hour) != 7*24*time.Hour {
 		t.Fatalf("%+v", line)
 	}
 	if o.guests(admin, "extend", sam.id, 1, nil).Status != 200 || time.Until(time.UnixMilli(o.line(admin, sam.id).Until)).Round(time.Hour) != 8*24*time.Hour {
@@ -96,7 +96,7 @@ func TestOnlyAdminsInvite(t *testing.T) {
 func TestPasswordModeHasNoAdmins(t *testing.T) {
 	config, err := loadConfig("testdata/office.yaml")
 	ok(t, err)
-	config.Admins = []string{"boss@gluwa.com"}
+	config.Admins = []string{"boss@acme.com"}
 	tokens, err := newTokens("0123456789abcdef0123456789abcdef", "S")
 	ok(t, err)
 	b, err := openBuilding(config, memoryStore{}, "S")
@@ -267,7 +267,7 @@ func TestGuestsOutliveARestart(t *testing.T) {
 	if o.post("/api/renew", map[string]string{"token": token}).Status != 200 || o.post("/api/login", eve.use()).Status != 200 {
 		t.Fatal("forgot the guests")
 	}
-	if o.line(admin, sam.id).By != "boss@gluwa.com" {
+	if o.line(admin, sam.id).By != "boss@acme.com" {
 		t.Fatal("forgot who invited them")
 	}
 	b, err := openBuilding(o.config, store, "google:another key")

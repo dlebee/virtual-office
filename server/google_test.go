@@ -175,8 +175,8 @@ func (o *testOffice) signInAs(is map[string]any, old string) answer {
 }
 
 var (
-	alex = map[string]any{"sub": "1", "email": "Alex@gluwa.com", "hd": "gluwa.com", "name": "Alex"}
-	boss = map[string]any{"sub": "2", "email": "boss@gluwa.com", "hd": "gluwa.com", "name": "Boss"}
+	alex = map[string]any{"sub": "1", "email": "Alex@acme.com", "hd": "acme.com", "name": "Alex"}
+	boss = map[string]any{"sub": "2", "email": "boss@acme.com", "hd": "acme.com", "name": "Boss"}
 )
 
 func TestWhoIsOnTheList(t *testing.T) {
@@ -186,41 +186,41 @@ func TestWhoIsOnTheList(t *testing.T) {
 		allow         string
 		in            bool
 	}{
-		{"a@gluwa.com", "gluwa.com", true, "gluwa.com", true},
-		{"a@gluwa.com", "gluwa.com", false, "gluwa.com", false},
-		{"a@gluwa.com", "", true, "gluwa.com", false}, // a personal account with a company address
-		{"a@gluwa.com", "", true, "a@gluwa.com", false},
-		{"a@gluwa.com", "gluwa.com", true, "a@gluwa.com", true},
-		{"b@gluwa.com", "gluwa.com", true, "a@gluwa.com", false},
-		{"a@evilgluwa.com", "evilgluwa.com", true, "gluwa.com", false},
-		{"a@evilgluwa.com", "evilgluwa.com", true, "*.gluwa.com", false},
-		{"a@gluwa.com.evil.com", "gluwa.com.evil.com", true, "gluwa.com", false},
-		{"a@gluwa.com.evil.com", "gluwa.com.evil.com", true, "*.gluwa.com", false},
-		{"a@gluwa.com", "evil.com", true, "gluwa.com", false}, // hd counts, not the address
-		{"a@eu.gluwa.com", "eu.gluwa.com", true, "gluwa.com", false},
-		{"a@eu.gluwa.com", "eu.gluwa.com", true, "*.gluwa.com", true},
-		{"a@x.eu.gluwa.com", "x.eu.gluwa.com", true, "*.gluwa.com", false},
-		{"a@eu.gluwa.com", "eu.gluwa.com", true, "**.gluwa.com", true},
-		{"a@x.eu.gluwa.com", "x.eu.gluwa.com", true, "**.gluwa.com", true},
-		{"a@gluwa.com", "gluwa.com", true, "**.gluwa.com", false},
-		{"a@evilgluwa.com", "evilgluwa.com", true, "**.gluwa.com", false},
-		{"a@gluwa.com", "gluwa.com", true, "*.gluwa.com", false},
+		{"a@acme.com", "acme.com", true, "acme.com", true},
+		{"a@acme.com", "acme.com", false, "acme.com", false},
+		{"a@acme.com", "", true, "acme.com", false}, // a personal account with a company address
+		{"a@acme.com", "", true, "a@acme.com", false},
+		{"a@acme.com", "acme.com", true, "a@acme.com", true},
+		{"b@acme.com", "acme.com", true, "a@acme.com", false},
+		{"a@evilacme.com", "evilacme.com", true, "acme.com", false},
+		{"a@evilacme.com", "evilacme.com", true, "*.acme.com", false},
+		{"a@acme.com.evil.com", "acme.com.evil.com", true, "acme.com", false},
+		{"a@acme.com.evil.com", "acme.com.evil.com", true, "*.acme.com", false},
+		{"a@acme.com", "evil.com", true, "acme.com", false}, // hd counts, not the address
+		{"a@eu.acme.com", "eu.acme.com", true, "acme.com", false},
+		{"a@eu.acme.com", "eu.acme.com", true, "*.acme.com", true},
+		{"a@x.eu.acme.com", "x.eu.acme.com", true, "*.acme.com", false},
+		{"a@eu.acme.com", "eu.acme.com", true, "**.acme.com", true},
+		{"a@x.eu.acme.com", "x.eu.acme.com", true, "**.acme.com", true},
+		{"a@acme.com", "acme.com", true, "**.acme.com", false},
+		{"a@evilacme.com", "evilacme.com", true, "**.acme.com", false},
+		{"a@acme.com", "acme.com", true, "*.acme.com", false},
 		{"a@gmail.com", "", true, "gmail.com", true},
 		{"a@gmail.com", "", false, "gmail.com", false},
 		{"a@evilgmail.com", "", true, "gmail.com", false},
 		{"a@evilgmail.com", "evilgmail.com", true, "gmail.com", false},
-		{"a@gmail.com", "", true, "gluwa.com", false},
+		{"a@gmail.com", "", true, "acme.com", false},
 		{"a@gmail.com", "", true, "a@gmail.com", true},
 		{"b@gmail.com", "", true, "a@gmail.com", false},
-		{"", "gluwa.com", true, "gluwa.com", false},
+		{"", "acme.com", true, "acme.com", false},
 	} {
 		in := ownsEmail(c.email, c.verified, c.domain) && onList([]string{c.allow}, Account{Email: c.email, Domain: c.domain})
 		if in != c.in {
 			t.Errorf("%+v", c)
 		}
 	}
-	bad := Config{KeepDesksDays: 1, ChatHistory: 1, KeepChatsDays: 1, Admins: []string{"gluwa.com"}}
-	bad.Google.Allow = []string{"*", "*.com", "**.com", "***.gluwa.com", "@gluwa.com", "gluwa.*", "https://gluwa.com"}
+	bad := Config{KeepDesksDays: 1, ChatHistory: 1, KeepChatsDays: 1, Admins: []string{"acme.com"}}
+	bad.Google.Allow = []string{"*", "*.com", "**.com", "***.acme.com", "@acme.com", "acme.*", "https://acme.com"}
 	if found := len(bad.check().(interface{ Unwrap() []error }).Unwrap()); found != 8 {
 		t.Fatalf("found %d mistakes", found)
 	}
@@ -240,10 +240,10 @@ func TestAddresses(t *testing.T) {
 
 func TestGoogleSignIn(t *testing.T) {
 	google := newFakeGoogle(t)
-	o := openOffice(t, google, memoryStore{}, []string{"gluwa.com", "gmail.com"}, []string{"boss@gluwa.com"})
+	o := openOffice(t, google, memoryStore{}, []string{"acme.com", "gmail.com"}, []string{"boss@acme.com"})
 
 	in := o.signInAs(alex, "")
-	if in.Status != 200 || in.You.Email != "alex@gluwa.com" || in.You.Name != "Alex" || in.You.Admin {
+	if in.Status != 200 || in.You.Email != "alex@acme.com" || in.You.Name != "Alex" || in.You.Admin {
 		t.Fatalf("%+v", in)
 	}
 	if strings.Contains(in.Text, "allow") || strings.Contains(in.Text, "boss@") {
@@ -261,7 +261,7 @@ func TestGoogleSignIn(t *testing.T) {
 		"audience": {"aud": "evil", "azp": "evil"}, "one of two audiences": {"aud": []string{"client", "evil"}}, "another app": {"azp": "evil"},
 		"no nonce": {"nonce": ""}, "wrong nonce": {"nonce": hashOf("x")}, "issuer": {"iss": "https://evil.com"},
 		"expired": {"exp": time.Now().Add(-time.Hour).Unix()}, "old": {"iat": time.Now().Add(-time.Hour).Unix()}, "from the future": {"iat": time.Now().Add(time.Hour).Unix()},
-		"no hd": {"hd": ""}, "unverified": {"email_verified": false}, "other company": {"hd": "evilgluwa.com"},
+		"no hd": {"hd": ""}, "unverified": {"email_verified": false}, "other company": {"hd": "evilacme.com"},
 	} {
 		is := maps.Clone(alex)
 		maps.Copy(is, change)
@@ -325,7 +325,7 @@ func TestGoogleSignIn(t *testing.T) {
 			t.Fatal("anybody can get the key")
 		}
 	}
-	if other, err := newGoogleAuth("", "https://a.example.com", testTokenKey+"x", "client", "hush", []string{"gluwa.com"}); err != nil || other.Key() == key || other.Grant() == o.auth.Grant() {
+	if other, err := newGoogleAuth("", "https://a.example.com", testTokenKey+"x", "client", "hush", []string{"acme.com"}); err != nil || other.Key() == key || other.Grant() == o.auth.Grant() {
 		t.Fatal("another token key does not change the key")
 	}
 	// Signing in again keeps the end of the token near; renewing does not move it.
@@ -351,8 +351,8 @@ func TestGoogleSignIn(t *testing.T) {
 
 func TestOfficesCannotUseEachOthersSignIns(t *testing.T) {
 	google := newFakeGoogle(t)
-	real := openOffice(t, google, memoryStore{}, []string{"gluwa.com"}, nil)
-	evil := openOffice(t, google, memoryStore{}, []string{"gluwa.com"}, nil)
+	real := openOffice(t, google, memoryStore{}, []string{"acme.com"}, nil)
+	evil := openOffice(t, google, memoryStore{}, []string{"acme.com"}, nil)
 
 	// The evil one shows its visitor a challenge of the real one.
 	relayed := real.login(evil.site.URL, alex)
@@ -447,7 +447,7 @@ func names(message map[string]any) string {
 }
 
 func TestTwoComputersOfOnePerson(t *testing.T) {
-	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"gluwa.com"}, nil)
+	o := openOffice(t, newFakeGoogle(t), memoryStore{}, []string{"acme.com"}, nil)
 	first, second := o.signInAs(alex, ""), o.signInAs(alex, "")
 	laptop, err := o.connect(first.Token, "Alex", "MacBook")
 	ok(t, err)
@@ -509,19 +509,19 @@ func TestTwoComputersOfOnePerson(t *testing.T) {
 
 func TestLeavingTheListEndsAccess(t *testing.T) {
 	google := newFakeGoogle(t)
-	o := openOffice(t, google, memoryStore{}, []string{"gluwa.com", "sam@gmail.com"}, []string{"sam@gmail.com"})
+	o := openOffice(t, google, memoryStore{}, []string{"acme.com", "sam@gmail.com"}, []string{"sam@gmail.com"})
 	sam := o.signInAs(map[string]any{"sub": "3", "email": "sam@gmail.com"}, "")
 	if !sam.You.Admin {
 		t.Fatalf("%+v", sam)
 	}
-	o = openOffice(t, google, memoryStore{}, []string{"gluwa.com", "sam@gmail.com"}, nil)
+	o = openOffice(t, google, memoryStore{}, []string{"acme.com", "sam@gmail.com"}, nil)
 	if got := o.post("/api/renew", map[string]string{"token": sam.Token}); got.Status != 200 || got.You.Admin {
 		t.Fatalf("after a restart, without admins: %+v", got)
 	}
 	if o.post("/api/guests", map[string]string{"token": sam.Token, "do": "list"}).Status != 403 {
 		t.Fatal("not an admin anymore")
 	}
-	o = openOffice(t, google, memoryStore{}, []string{"gluwa.com"}, []string{"sam@gmail.com"})
+	o = openOffice(t, google, memoryStore{}, []string{"acme.com"}, []string{"sam@gmail.com"})
 	if o.post("/api/renew", map[string]string{"token": sam.Token}).Status != 401 {
 		t.Fatal("renewed")
 	}
