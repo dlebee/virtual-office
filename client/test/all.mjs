@@ -1,4 +1,5 @@
-// Runs the tests, a few at the same time, each with its own office, and says how they went.
+// Runs the tests, a few at the same time, each with its own office, and says how they went. Names run only those, and 2/3 is
+// the second of three parts. AT_ONCE is for slow computers.
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -7,7 +8,7 @@ import { join } from 'node:path'
 
 const TESTS = ['plan', 'seats', 'meetings', 'walking', 'crowd', 'ghosts', 'actions', 'movement', 'door', 'signin', 'providers', 'boards', 'servers', 'departments', 'camera']
 const PATIENCE = 150_000
-const AT_ONCE = 4 // each draws the office in several browsers: more of them, and they are only late
+const AT_ONCE = Number(process.env.AT_ONCE ?? 4) // each draws the office in several browsers: more of them, and they are only late
 
 // One run at a time, or they take each other's ports. Whoever holds this one runs; it is free again however they end.
 const turn = createServer()
@@ -47,7 +48,8 @@ try {
   if (!process.env.OFFICE_PROGRAM) execFileSync('go', ['build', '-o', env.OFFICE_PROGRAM, '.'], { cwd: '../server', stdio: 'inherit' })
   if (!process.env.OFFICE_CLIENT) execFileSync('npx', ['vite', 'build', '--outDir', env.OFFICE_CLIENT, '--logLevel', 'error'], { stdio: 'inherit' })
   const wanted = process.argv.slice(2)
-  const left = wanted.length ? wanted : [...TESTS]
+  const [part, parts] = /^\d+\/\d+$/.test(wanted[0]) ? wanted[0].split('/').map(Number) : []
+  const left = parts ? TESTS.filter((_, i) => i % parts === part - 1) : wanted.length ? wanted : [...TESTS]
   const passed = []
   await Promise.all(Array.from({ length: AT_ONCE }, async () => { while (left.length) passed.push(await run(left.shift())) }))
   process.exitCode = passed.every(Boolean) ? 0 : 1
