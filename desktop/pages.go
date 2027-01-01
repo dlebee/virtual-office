@@ -102,7 +102,7 @@ type site struct {
 	openLink   func(address string) error                       // in the browser of the person
 	closeMeet  func()                                           // nil if it is not in our window
 	meetOf     *office
-	google     func(ctx context.Context, client, nonce string, meet bool) (google.Answer, error)
+	google     func(context.Context, google.Ask) (google.Answer, error)
 	stopGoogle context.CancelFunc // of the last one that asked
 	railPage   http.Handler
 	clientPage http.Handler
@@ -352,12 +352,12 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 	case "signInWithGoogle":
 		var ask struct {
 			Client, Nonce string
-			Meet          bool
+			Link, Meet    bool
 		}
 		if err := json.Unmarshal(body, &ask); err != nil {
 			return nil, err
 		}
-		return s.signInWithGoogle(o, ask.Client, ask.Nonce, ask.Meet)
+		return s.signInWithGoogle(o, google.Ask{Client: ask.Client, Nonce: ask.Nonce, Link: ask.Link, Meet: ask.Meet})
 	default:
 		return nil, errors.New("no such call: " + what)
 	}
@@ -378,7 +378,7 @@ func (s *site) endMeet(o *office) {
 }
 
 // signInWithGoogle waits for the person in the browser. It stops when anybody asks again, or when the page goes away.
-func (s *site) signInWithGoogle(o *office, client, nonce string, meet bool) (google.Answer, error) {
+func (s *site) signInWithGoogle(o *office, ask google.Ask) (google.Answer, error) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	s.mu.Lock()
@@ -389,5 +389,5 @@ func (s *site) signInWithGoogle(o *office, client, nonce string, meet bool) (goo
 	page := o.page
 	s.mu.Unlock()
 	defer context.AfterFunc(page.ctx, stop)()
-	return s.google(ctx, client, nonce, meet)
+	return s.google(ctx, ask)
 }

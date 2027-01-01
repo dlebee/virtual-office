@@ -44,7 +44,10 @@ func run() error {
 		window.Show()
 		window.Focus()
 	}
-	invited := func(link string) {
+	invited := func(link string) { // or back from Google
+		if google.Came(link) {
+			return // it comes by itself, see below
+		}
 		if isInvitation(link) {
 			offices.add(link)
 			come()
@@ -68,8 +71,8 @@ func run() error {
 			}
 		}},
 	})
-	site.google = func(ctx context.Context, client, nonce string, meet bool) (google.Answer, error) {
-		said, err := google.Authorize(ctx, client, nonce, meet, browser(app))
+	site.google = func(ctx context.Context, ask google.Ask) (google.Answer, error) {
+		said, err := google.Authorize(ctx, ask, browser(app))
 		if err == nil {
 			application.InvokeAsync(come) // from the browser
 		}

@@ -49,7 +49,7 @@ func fakeGoogleWithScope(t *testing.T, scope string) *fakeGoogle {
 	})
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) { // here the code is the token
 		if r.FormValue("grant_type") == "refresh_token" {
-			if r.FormValue("client_secret") != "hush" || r.FormValue("refresh_token") != "keep" || f.revoked.Load() {
+			if !f.knows(r) || r.FormValue("refresh_token") != "keep" || f.revoked.Load() {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = w.Write([]byte(`{"error": "invalid_grant"}`))
@@ -58,7 +58,7 @@ func fakeGoogleWithScope(t *testing.T, scope string) *fakeGoogle {
 			respond(w, map[string]any{"access_token": "y", "token_type": "Bearer", "expires_in": 3600})
 			return
 		}
-		if r.FormValue("client_id") != "client" || r.FormValue("client_secret") != "hush" || r.FormValue("code_verifier") != "verifier" || r.FormValue("redirect_uri") != appRedirect {
+		if !f.knows(r) || r.FormValue("code_verifier") != "verifier" || r.FormValue("redirect_uri") != map[bool]string{true: appLink, false: appRedirect}[r.FormValue("client_id") == publicClient] {
 			http.Error(w, `{"error": "invalid_grant"}`, http.StatusBadRequest)
 			return
 		}
@@ -69,6 +69,12 @@ func fakeGoogleWithScope(t *testing.T, scope string) *fakeGoogle {
 	f.Server = httptest.NewServer(mux)
 	t.Cleanup(f.Close)
 	return f
+}
+
+// knows checks the client like Google: one has a secret, the other must not send any.
+func (f *fakeGoogle) knows(r *http.Request) bool {
+	_, secret := r.PostForm["client_secret"]
+	return r.FormValue("client_id") == publicClient && !secret || r.FormValue("client_id") == "client" && r.FormValue("client_secret") == "hush"
 }
 
 func (f *fakeGoogle) token(key *rsa.PrivateKey, nonce string, is map[string]any) string {
@@ -223,6 +229,56 @@ func TestWhoIsOnTheList(t *testing.T) {
 	bad.Google.Allow = []string{"*", "*.com", "**.com", "***.acme.com", "@acme.com", "acme.*", "https://acme.com"}
 	if found := len(bad.check().(interface{ Unwrap() []error }).Unwrap()); found != 8 {
 		t.Fatalf("found %d mistakes", found)
+	}
+}
+
+func TestWithoutASecret(t *testing.T) {
+	google := newFakeGoogle(t)
+	o := openOffice(t, google, &memoryStore{}, []string{"acme.com"}, nil)
+	g := o.auth.(*googleAuth)
+	login := func(app string) Login {
+		is := maps.Clone(alex)
+		is["aud"], is["azp"] = app, app
+		l := o.login(o.site.URL, is)
+		l.Redirect = appLink
+		return l
+	}
+	for _, secret := range []string{"hush", ""} { // with the other client and without
+		if secret == "" {
+			g.client, g.secret = "", ""
+		}
+		if got := o.post("/api/google/challenge", map[string]string{}); !strings.Contains(got.Text, `"public":"`+publicClient+`"`) {
+			t.Fatal(got.Text)
+		}
+		if in := o.post("/api/login", login(publicClient)); in.Status != 200 || in.You.Email != "alex@acme.com" {
+			t.Fatalf("%+v", in)
+		}
+		if o.post("/api/login", login("client")).Status != 401 {
+			t.Fatal("took a token for the other client")
+		}
+	}
+	if in := o.signInAs(alex, ""); in.Status != 401 {
+		t.Fatalf("an old app got in without a client for it: %+v", in)
+	}
+
+	// The permission for Meet remembers which client it is from.
+	if _, err := g.restore(g.sealed(ofPublic+"keep", "alex@acme.com"), "alex@acme.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.restore(g.sealed("keep", "alex@acme.com"), "alex@acme.com"); err != errGrantOver {
+		t.Fatal("one from the client that is gone:", err)
+	}
+	g.revoke(t.Context(), ofPublic+"keep")
+	if !google.revoked.Load() {
+		t.Fatal("Google was not told")
+	}
+	for _, half := range [][2]string{{"client", ""}, {"", "hush"}} {
+		if _, err := newGoogleAuth("", "https://a.example.com", testTokenKey, half[0], half[1], []string{"acme.com"}); err == nil {
+			t.Fatal("took half of a client")
+		}
+	}
+	if _, err := newGoogleAuth("", "https://a.example.com", testTokenKey, "", "", []string{"acme.com"}); err != nil {
+		t.Fatal(err)
 	}
 }
 

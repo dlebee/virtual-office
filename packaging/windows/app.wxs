@@ -42,6 +42,14 @@
             <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]$(var.AppFile).exe&quot; &quot;%1&quot;" />
           </RegistryKey>
         </Component>
+        <!-- And those from Google, after signing in there. They begin with the ID of the app. -->
+        <Component Id="GoogleLinks">
+          <RegistryKey Root="HKLM" Key="Software\Classes\$(var.AppId)">
+            <RegistryValue Type="string" Value="URL:$(var.AppName)" KeyPath="yes" />
+            <RegistryValue Name="URL Protocol" Type="string" Value="" />
+            <RegistryValue Key="shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]$(var.AppFile).exe&quot; &quot;%1&quot;" />
+          </RegistryKey>
+        </Component>
       </Directory>
     </StandardDirectory>
 
@@ -56,6 +64,7 @@
     <Feature Id="Main" Title="$(var.AppName)" Level="1">
       <ComponentRef Id="AppExe" />
       <ComponentRef Id="Links" />
+      <ComponentRef Id="GoogleLinks" />
       <ComponentRef Id="StartMenuShortcut" />
     </Feature>
   </Package>

@@ -89,8 +89,8 @@ func run() error {
 		}
 		return exec.Command("xdg-open", address).Run()
 	}
-	site.google = func(ctx context.Context, client, nonce string, meet bool) (google.Answer, error) {
-		return google.Authorize(ctx, client, nonce, meet, func(address string) error {
+	site.google = func(ctx context.Context, ask google.Ask) (google.Answer, error) {
+		return google.Authorize(ctx, ask, func(address string) error {
 			return exec.Command("xdg-open", address).Run()
 		})
 	}

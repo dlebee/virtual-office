@@ -19,7 +19,7 @@ cp "$office"/*.glb "$build/srv/" 2>/dev/null || true # its 3D models, if it has 
 for image in "$office"/*.png "$office"/*.jpg "$office"/*.webp "$office"/*.svg; do [ ! -e "$image" ] || cp "$image" "$build/srv/"; done # logos
 mkdir "$build/srv/site"; cp "$office"/site/*.html "$build/srv/site/" 2>/dev/null || true # its web pages, if it has any
 cp "$office/office.yaml" "$build/srv/office.yaml" # has people's addresses, so keep that folder private
-install -m 600 "$office/google.env" "$build/srv/google.env" # from google-secret.sh; never in git
+[ ! -e "$office/google.env" ] || install -m 600 "$office/google.env" "$build/srv/google.env" # only for a client of your own; see google-secret.sh
 
 if [ "${2:-}" = setup ]; then
   kvo apply -f "$office/silo.yaml"
@@ -38,5 +38,5 @@ COPYFILE_DISABLE=1 tar czf - --no-xattrs -C "$build/srv" . | vm sh -c '
   for setting in OFFICE_SITE=/srv/office/site OFFICE_ROBOT_SOCKET=/srv/office/robot.sock OFFICE_AUTH=google OFFICE_STORE=file "OFFICE_URL=https://$1" "OFFICE_ADDR=$2" "OFFICE_TRUSTED_PROXIES=$3"; do
     sed -i "/^${setting%%=*}=/d" /srv/office/.env; echo "$setting" >> /srv/office/.env
   done
-  sed -i "/^OFFICE_GOOGLE_/d" /srv/office/.env; cat "$new/google.env" >> /srv/office/.env
+  sed -i "/^OFFICE_GOOGLE_/d" /srv/office/.env; [ ! -e "$new/google.env" ] || cat "$new/google.env" >> /srv/office/.env
   systemctl restart office; sleep 1; systemctl is-active office' sh "$NAME" "$address" "$proxies"

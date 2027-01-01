@@ -56,6 +56,8 @@ for key in NSCameraUsageDescription NSMicrophoneUsageDescription; do
 	plutil -extract "$key" raw "$PLIST" >/dev/null || { echo "$key is missing in $APP_DIR/build/darwin/Info.plist" >&2; exit 1; }
 done
 [ "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$PLIST")" = "$APP_SCHEME" ] || { echo "Info.plist and packaging/app.env disagree about $APP_SCHEME://" >&2; exit 1; }
+# And the links from Google, after signing in there.
+[ "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.1 raw "$PLIST")" = "$APP_ID" ] || { echo "Info.plist and packaging/app.env disagree about $APP_ID:" >&2; exit 1; }
 put CFBundleURLTypes.0.CFBundleURLName "$APP_ID"
 plutil -lint "$PLIST"
 

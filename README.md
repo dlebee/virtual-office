@@ -130,7 +130,9 @@ The server gives the key for LiveKit calls and chats to whoever it lets in, gues
 unlike with a password, whoever controls the server could. The key is made from `OFFICE_TOKEN_KEY` in `server/.env`: set that
 to the output of `openssl rand -hex 32`, and keep it secret.
 
-The app asks the server how people sign in, so every copy of it works with every office. For Google, make a client of the
+The app asks the server how people sign in, so every copy of it works with every office. Google needs no secret and nothing
+to set up there: the app has a client at Google that every office uses. Only the app for Linux does not work with that
+yet. If you need it, or the apps before 0.1.0, also make a client of the
 type "Desktop app" in Google Cloud, and put its id and secret in `server/.env` (`OFFICE_GOOGLE_CLIENT_ID` and
 `OFFICE_GOOGLE_CLIENT_SECRET`). The secret stays on the server. Also set `OFFICE_AUTH=google`, `google.allow`, and
 `OFFICE_URL`: every address that people type for the office. The sign-in is made for the address that you typed, so

@@ -99,7 +99,11 @@ func (s *Server) serveMeet(google *googleAuth) http.HandlerFunc {
 				return
 			}
 			if token, err := source.Token(); err == nil && token.RefreshToken != "" {
-				ask.Grant = google.sealed(token.RefreshToken, who.Email)
+				permission := token.RefreshToken
+				if ask.Redirect == appLink {
+					permission = ofPublic + permission
+				}
+				ask.Grant = google.sealed(permission, who.Email)
 			}
 		}
 		s.mu.Lock()
@@ -115,6 +119,9 @@ func (s *Server) serveMeet(google *googleAuth) http.HandlerFunc {
 		respond(w, map[string]string{"grant": ask.Grant})
 	}
 }
+
+// ofPublic is before a permission that the client without a secret got: only that one can use it.
+const ofPublic = "public "
 
 var errGrantOver = errors.New("connect Google Meet again")
 
@@ -144,7 +151,11 @@ func (g *googleAuth) restore(grant, email string) (oauth2.TokenSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	app := g.app(provider)
+	permission, public := strings.CutPrefix(permission, ofPublic)
+	app := g.app(provider, public)
+	if app.ClientID == "" {
+		return nil, errGrantOver
+	}
 	source := app.TokenSource(webContext(context.Background()), &oauth2.Token{RefreshToken: permission})
 	if _, err := source.Token(); isOver(err) {
 		return nil, errGrantOver
@@ -174,7 +185,7 @@ func (g *googleAuth) revoke(ctx context.Context, permission string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, at.Revoke, strings.NewReader(url.Values{"token": {permission}}.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, at.Revoke, strings.NewReader(url.Values{"token": {strings.TrimPrefix(permission, ofPublic)}}.Encode()))
 	if err != nil {
 		return
 	}

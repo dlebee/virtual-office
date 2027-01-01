@@ -34,6 +34,8 @@ const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 20
 const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64url')
 const codes = new Map()
 const asked = [] // what the app wanted to be allowed, each time
+const PUBLIC = readFileSync('../server/google.go', 'utf8').match(/publicClient = "(.+)"/)[1]
+const knows = (form) => form.get('client_id') === PUBLIC ? !form.has('client_secret') : form.get('client_id') === 'client' && form.get('client_secret') === 'hush'
 let allowsMeet = false
 let kept = 'keep' // the permission that lasts, until it is revoked
 const fake = createServer(async (req, res) => {
@@ -57,12 +59,12 @@ const fake = createServer(async (req, res) => {
     let body = ''
     for await (const part of req) body += part
     const form = new URLSearchParams(body)
-    if (form.get('grant_type') === 'refresh_token') return form.get('refresh_token') === kept && form.get('client_secret') === 'hush' ? json({ access_token: 'y', token_type: 'Bearer', expires_in: 3600 }) : json({ error: 'invalid_grant' }, 400)
+    if (form.get('grant_type') === 'refresh_token') return form.get('refresh_token') === kept && knows(form) ? json({ access_token: 'y', token_type: 'Bearer', expires_in: 3600 }) : json({ error: 'invalid_grant' }, 400)
     const { who, q } = codes.get(form.get('code')) ?? {}
     codes.delete(form.get('code'))
-    if (!who || form.get('client_secret') !== 'hush' || q.get('client_id') !== 'client' || createHash('sha256').update(form.get('code_verifier')).digest('base64url') !== q.get('code_challenge')) return json({ error: 'invalid_grant' }, 400)
+    if (!who || !knows(form) || q.get('client_id') !== form.get('client_id') || createHash('sha256').update(form.get('code_verifier')).digest('base64url') !== q.get('code_challenge')) return json({ error: 'invalid_grant' }, 400)
     const now = Math.floor(Date.now() / 1000)
-    const text = `${b64({ alg: 'RS256', kid: '1' })}.${b64({ iss: FAKE, aud: 'client', azp: 'client', nonce: q.get('nonce'), iat: now, exp: now + 3600, email_verified: true, ...ACCOUNTS[who] })}`
+    const text = `${b64({ alg: 'RS256', kid: '1' })}.${b64({ iss: FAKE, aud: form.get('client_id'), azp: form.get('client_id'), nonce: q.get('nonce'), iat: now, exp: now + 3600, email_verified: true, ...ACCOUNTS[who] })}`
     return json({ access_token: 'x', ...(q.get('access_type') === 'offline' && { refresh_token: kept }), scope: allowsMeet ? q.get('scope') : 'openid email profile', token_type: 'Bearer', id_token: `${text}.${createSign('RSA-SHA256').update(text).sign(privateKey).toString('base64url')}` })
   }
   res.writeHead(404); res.end()
@@ -71,10 +73,13 @@ await new Promise((r) => fake.listen(PORT + 5, '127.0.0.1', r))
 
 const shot = (page, name) => page.screenshot({ path: `test/signin-${name}.png` })
 // The desktop app, with its real Go part for Google.
-async function open(browser, url, link = '') {
+// byLink: like on a Mac and Windows, without a secret. Else like on Linux and before 0.1.0.
+async function open(browser, url, link = '', byLink = true) {
   const page = await bare(browser, 'about:blank')
-  await page.exposeFunction('goSignIn', async ({ nonce, client, meet }) => {
-    const child = spawn(join(app, 'sign-in'), [nonce, client, ...(meet ? ['meet'] : [])], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, OFFICE_FAKE_GOOGLE: FAKE } })
+  page.comeBack = null
+  await page.exposeFunction('goSignIn', async (ask) => {
+    const child = spawn(join(app, 'sign-in'), [JSON.stringify(ask)], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, OFFICE_FAKE_GOOGLE: FAKE } })
+    page.comeBack = (link) => child.stdin.end(link + '\n') // the system gives links to the app
     for await (const line of createInterface({ input: child.stdout })) {
       const [what, ...rest] = line.split(' ')
       if (what === 'OPEN') { const tab = await page.context().newPage(); await tab.goto(rest.join(' ')) }
@@ -82,18 +87,26 @@ async function open(browser, url, link = '') {
       if (what === 'ERROR') return { error: rest.join(' ') }
     }
   })
-  await page.addInitScript((link) => {
-    window.desktop = { report() {}, notify() {}, startCall: async () => [], callEnded() {}, openMeet: async (code) => { window.opened = [...window.opened ?? [], code] }, onHere(a) { a({ shown: true, looking: true }) }, onOpen() {}, onEndCall() {},
+  page.byLink = byLink
+  await page.addInitScript(([link, byLink]) => {
+    window.desktop = { googleByLink: byLink, report() {}, notify() {}, startCall: async () => [], callEnded() {}, openMeet: async (code) => { window.opened = [...window.opened ?? [], code] }, onHere(a) { a({ shown: true, looking: true }) }, onOpen() {}, onEndCall() {},
       signInWithGoogle: async (ask) => { const { answer, error } = await window.goSignIn(ask); if (error) throw new Error(error); return answer },
       onJoin(a) { if (link && !localStorage.getItem('gave')) { localStorage.setItem('gave', '1'); a(link) } } }
-  }, link)
+  }, [link, byLink])
   await page.goto(url)
   return page
 }
 const toBrowser = async (page, who, button = 'Sign in with Google') => {
   const [tab] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('button', { name: button }).click()])
-  await tab.getByRole('link', { name: who }).click()
-  await tab.getByText('You can go back to the app.').waitFor()
+  const link = tab.getByRole('link', { name: who })
+  if (page.byLink) {
+    const back = await link.getAttribute('href')
+    assert.match(back, /^app\.office\.desktop:\/google\?/)
+    page.comeBack(back)
+  } else {
+    await link.click()
+    await tab.getByText('You can go back to the app.').waitFor()
+  }
   return tab
 }
 const walkIn = async (page, computer) => {
@@ -123,7 +136,7 @@ await finish(async () => {
   // Alex with two computers
   const mac = await open(browser, SITE); await start(mac); await toBrowser(mac, 'Alex')
   await mac.locator('input[name=computer]').waitFor(); await mac.getByLabel('Your main department').selectOption('product'); await walkIn(mac, 'MacBook')
-  const studio = await open(browser, SITE); await start(studio); await toBrowser(studio, 'Alex')
+  const studio = await open(browser, SITE, '', false); await start(studio); await toBrowser(studio, 'Alex')
   await studio.locator('input[name=computer]').waitFor(); await walkIn(studio, 'Studio')
   await until(boss, 'two of Alex', () => window.office.state.value.people.filter((p) => p.name.startsWith('Alex · ')).length === 2)
   assert.equal(await boss.evaluate(() => Object.keys(window.office.state.value.desks).length), 1)
@@ -196,7 +209,7 @@ await finish(async () => {
   assert.ok(asked.length > 3 && asked.every((scope) => scope === 'openid email profile'), asked.join('\n'))
   const meet = async () => {
     const [tab] = await Promise.all([boss.context().waitForEvent('page'), boss.getByRole('button', { name: 'Switch to Google Meet' }).click()])
-    await tab.getByRole('link', { name: 'Boss' }).click(); await tab.getByText('You can go back to the app.').waitFor(); await tab.close()
+    boss.comeBack(await tab.getByRole('link', { name: 'Boss' }).getAttribute('href')); await tab.close()
     assert.match(asked.at(-1), /meetings\.space\.created/)
   }
   assert.equal(await guest.getByRole('button', { name: /^Switch to/ }).count(), 0)

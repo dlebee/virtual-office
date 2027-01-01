@@ -29,14 +29,15 @@ import (
 // unlike with a password, whoever has this server could read them.
 //
 // The app opens Google for the client that we name, and brings us the code that Google gave it. We get the ID token for
-// that, with our secret, so nothing about Google is in the app. Offices may share a client, so another one could try to
-// use a sign-in that it got here. That is what the nonce in the token is for: the app makes it from our challenge, which
+// that. Offices share the client publicClient, which has no secret, so another one could try to use a sign-in that it got
+// here. That is what the nonce in the token is for: the app makes it from our challenge, which
 // works once, and the address that it is connected to. See nonceFor.
 type googleAuth struct {
 	key, salt string // the salt says which key it is
 	issuer    string
-	client    string // at Google, of the type "Desktop app"
-	secret    string
+	public    string      // the client at Google that has no secret; empty turns it off
+	client    string      // another one, of the type "Desktop app", for apps before 0.1.0; can be empty
+	secret    string      // of that one
 	seal      cipher.AEAD // for the permissions that people keep for us; see serveMeet
 	allow     []string
 	addresses []string // of this office, as people type them
@@ -53,6 +54,11 @@ const (
 	mostChallenges = 10_000
 )
 
+// publicClient is the one of 3D Virtual Office, for every office. It is of the type "iOS", which has no secret: Google only
+// sends people back to the app, with a link that starts with the ID of the app. See desktop/google.
+const publicClient = "469043082480-32f5vgcl8mmk936jfu8g9cmcvt7d9je8.apps.googleusercontent.com"
+const appLink = "app.office.desktop:/google"
+
 var googleIssuer = "https://accounts.google.com" // only a build with the tag fakegoogle can change it
 
 var (
@@ -65,8 +71,8 @@ func newGoogleAuth(issuer, addresses, tokenKey, client, secret string, allow []s
 	if len(allow) == 0 {
 		return nil, errors.New("google.allow in the configuration is empty, so nobody could sign in")
 	}
-	if client == "" || secret == "" {
-		return nil, errors.New("OFFICE_GOOGLE_CLIENT_ID and OFFICE_GOOGLE_CLIENT_SECRET are missing; Google Cloud gives both for a client of the type Desktop app")
+	if (client == "") != (secret == "") {
+		return nil, errors.New("OFFICE_GOOGLE_CLIENT_ID and OFFICE_GOOGLE_CLIENT_SECRET belong together; without both, the office uses the client of the app, which needs no secret")
 	}
 	mac := hmac.New(sha256.New, []byte(tokenKey))
 	mac.Write([]byte("calls and chats"))
@@ -81,7 +87,7 @@ func newGoogleAuth(issuer, addresses, tokenKey, client, secret string, allow []s
 	if err != nil {
 		return nil, err
 	}
-	g := &googleAuth{seal: seal, key: key, salt: hashOf(key)[:32], issuer: issuer, client: client, secret: secret, allow: allow, challenges: map[string]time.Time{}}
+	g := &googleAuth{seal: seal, key: key, salt: hashOf(key)[:32], issuer: issuer, public: publicClient, client: client, secret: secret, allow: allow, challenges: map[string]time.Time{}}
 	for text := range strings.SplitSeq(addresses, ",") {
 		address, err := cleanAddress(text)
 		if err != nil {
@@ -208,7 +214,7 @@ func (g *googleAuth) identify(ctx context.Context, login Login, access *oauth2.T
 	if login.Code == "" { // until test.5 the app went to Google by itself
 		return who, errOldApp
 	}
-	if !validProof.MatchString(login.Value) || !validRedirect.MatchString(login.Redirect) || !g.take(login.Challenge) {
+	if !validProof.MatchString(login.Value) || login.Redirect != appLink && !validRedirect.MatchString(login.Redirect) || !g.take(login.Challenge) {
 		return who, errGoogleAgain
 	}
 	failed := func(err error) (Account, error) {
@@ -219,14 +225,17 @@ func (g *googleAuth) identify(ctx context.Context, login Login, access *oauth2.T
 	if err != nil {
 		return failed(err)
 	}
-	app := g.app(provider)
+	app := g.app(provider, login.Redirect == appLink)
+	if app.ClientID == "" {
+		return who, errOldApp
+	}
 	app.RedirectURL = login.Redirect
 	given, err := app.Exchange(webContext(ctx), login.Code, oauth2.VerifierOption(login.Verifier))
 	if err != nil {
 		return failed(err)
 	}
 	idToken, _ := given.Extra("id_token").(string)
-	token, err := provider.Verifier(&oidc.Config{ClientID: g.client}).Verify(ctx, idToken)
+	token, err := provider.Verifier(&oidc.Config{ClientID: app.ClientID}).Verify(ctx, idToken)
 	if err != nil {
 		return failed(err)
 	}
@@ -240,7 +249,7 @@ func (g *googleAuth) identify(ctx context.Context, login Login, access *oauth2.T
 	if err := token.Claims(&said); err != nil {
 		return failed(err)
 	}
-	if len(token.Audience) != 1 || token.Audience[0] != g.client || said.App != "" && said.App != token.Audience[0] {
+	if len(token.Audience) != 1 || token.Audience[0] != app.ClientID || said.App != "" && said.App != token.Audience[0] {
 		return failed(errors.New("the token is for another app"))
 	}
 	if age := time.Since(token.IssuedAt); age > challengeLife || age < -time.Minute {
@@ -272,9 +281,13 @@ func (g *googleAuth) identify(ctx context.Context, login Login, access *oauth2.T
 	return who, nil
 }
 
-func (g *googleAuth) app(provider *oidc.Provider) oauth2.Config {
+// app is the client at Google: the public one, or the one with a secret.
+func (g *googleAuth) app(provider *oidc.Provider, public bool) oauth2.Config {
 	at := provider.Endpoint()
 	at.AuthStyle = oauth2.AuthStyleInParams
+	if public {
+		return oauth2.Config{ClientID: g.public, Endpoint: at}
+	}
 	return oauth2.Config{ClientID: g.client, ClientSecret: g.secret, Endpoint: at}
 }
 

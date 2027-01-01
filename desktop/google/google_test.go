@@ -47,7 +47,7 @@ func opener(asked *url.Values, then func(back, state string)) func(string) error
 func TestSignIn(t *testing.T) {
 	asked := &url.Values{}
 	var redirect string
-	said, err := SignIn(context.Background(), "client", nonce, opener(asked, func(back, state string) {
+	said, err := Authorize(context.Background(), Ask{Client: "client", Nonce: nonce}, opener(asked, func(back, state string) {
 		redirect = back
 		right := back + "/?code=right&state=" + state
 		// Others who find the port first: another tab, a website, something that only knows the address.
@@ -82,7 +82,7 @@ func TestSignIn(t *testing.T) {
 func TestOnlyTheFirstAnswerCounts(t *testing.T) {
 	asked := &url.Values{}
 	done := make(chan bool)
-	_, err := SignIn(context.Background(), "client", nonce, opener(asked, func(back, state string) {
+	_, err := Authorize(context.Background(), Ask{Client: "client", Nonce: nonce}, opener(asked, func(back, state string) {
 		visit(t, back+"/?error=access_denied&state="+state, nil)
 		if response, err := http.Get(back + "/?code=right&state=" + state); err == nil {
 			response.Body.Close()
@@ -97,25 +97,49 @@ func TestOnlyTheFirstAnswerCounts(t *testing.T) {
 
 func TestRefusals(t *testing.T) {
 	never := func(string) error { t.Error("opened the browser"); return nil }
-	if _, err := SignIn(context.Background(), "", nonce, never); err == nil {
+	if _, err := Authorize(context.Background(), Ask{Client: "", Nonce: nonce}, never); err == nil {
 		t.Fatal("without a client")
 	}
-	if _, err := SignIn(context.Background(), "client", "short", never); err == nil {
+	if _, err := Authorize(context.Background(), Ask{Client: "client", Nonce: "short"}, never); err == nil {
 		t.Fatal("any nonce")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	started := time.Now()
-	if _, err := SignIn(ctx, "client", nonce, func(string) error { cancel(); return nil }); err == nil || time.Since(started) > 3*time.Second {
+	if _, err := Authorize(ctx, Ask{Client: "client", Nonce: nonce}, func(string) error { cancel(); return nil }); err == nil || time.Since(started) > 3*time.Second {
 		t.Fatal("does not stop", err)
 	}
 }
 
 func TestMeetScope(t *testing.T) {
 	asked := &url.Values{}
-	_, err := Authorize(context.Background(), "client", nonce, true, opener(asked, func(back, state string) {
+	_, err := Authorize(context.Background(), Ask{Client: "client", Nonce: nonce, Meet: true}, opener(asked, func(back, state string) {
 		visit(t, back+"/?code=ok&state="+state, nil)
 	}))
 	if err != nil || asked.Get("scope") != "openid email profile https://www.googleapis.com/auth/meetings.space.created" {
 		t.Fatal(err, asked)
+	}
+}
+
+func TestLink(t *testing.T) {
+	asked := &url.Values{}
+	said, err := Authorize(context.Background(), Ask{Client: "client", Nonce: nonce, Link: true}, opener(asked, func(back, state string) {
+		for _, link := range []string{
+			back, back + "?code=stolen", back + "?code=stolen&state=guess", "office://google?code=stolen&state=" + state, "app.office.desktop:/other?code=stolen&state=" + state,
+		} {
+			if Came(link) {
+				t.Error("took", link)
+			}
+		}
+		if right := back + "?state=" + state + "&code=4%2Fright&scope=openid"; !Came(right) || Came(right) {
+			t.Error("the right link works once")
+		}
+	}))
+	if err != nil || said.Code != "4/right" || said.Redirect != "app.office.desktop:/google" || asked.Get("redirect_uri") != said.Redirect || said.Verifier == "" {
+		t.Errorf("%+v %v", said, err)
+	}
+	if _, err := Authorize(context.Background(), Ask{Client: "client", Nonce: nonce, Link: true}, opener(asked, func(back, state string) {
+		Came(back + "?error=access_denied&state=" + state)
+	})); err == nil || len(waiters) != 0 {
+		t.Error("said no, but", err)
 	}
 }

@@ -57,7 +57,7 @@ wix build (Join-Path $PSScriptRoot 'app.wxs') `
 	-d "Version=$msiVersion" -d "BinDir=$BinDir" -d "WebView2Setup=$webview2" `
 	-d "IconFile=$(Join-Path $app 'build\windows\icon.ico')" `
 	-d "AppName=$($names.APP_NAME)" -d "AppFile=$($names.APP_FILE)" -d "Description=$($names.APP_DESCRIPTION)" `
-	-d "Publisher=$($names.PUBLISHER)" -d "Scheme=$($names.APP_SCHEME)" -d "UpgradeCode=$($names.WINDOWS_UPGRADE_CODE)" `
+	-d "Publisher=$($names.PUBLISHER)" -d "Scheme=$($names.APP_SCHEME)" -d "AppId=$($names.APP_ID)" -d "UpgradeCode=$($names.WINDOWS_UPGRADE_CODE)" `
 	-o $Out
 if ($LASTEXITCODE -ne 0) { throw "wix build failed ($LASTEXITCODE)" }
 # WiX writes a debug database next to the MSI; it isn't something to ship.

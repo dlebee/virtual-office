@@ -53,7 +53,9 @@ export type Shell = {
    * The office gets the ID token for what comes back, with this nonce in it.
    * Rejects with something that people can read. A new call ends the one before.
    */
-  signInWithGoogle?(ask: { nonce: string; client: string; meet?: boolean }): Promise<{ code: string; verifier: string; redirect: string }>
+  /** Optional: this app gets links from Google, which a client without a secret needs. Then `link` can be asked for. */
+  googleByLink?: boolean
+  signInWithGoogle?(ask: { nonce: string; client: string; link?: boolean; meet?: boolean }): Promise<{ code: string; verifier: string; redirect: string }>
 
   /** Optional: the map is at its farthest and somebody scrolls on. Show the offices next to each other, if there are several. */
   farther?(): void

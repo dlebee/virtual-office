@@ -81,6 +81,7 @@
     startCall: () => call('startCall'),
     callEnded: () => void call('callEnded'),
     signInWithGoogle: (ask) => call('signInWithGoogle', ask),
+    googleByLink: !IN_BROWSER, // on Linux, the installed browser shows us, and the package has no such links yet
     farther: () => void call('farther'), closer: () => void call('closer'), touched: () => void call('touched'),
     onHere: on('here'), onIdle: on('idle'), onOpen: on('open'), onEndCall: on('endCall'), onSignOut: on('signOut'), onJoin: on('join'),
   };

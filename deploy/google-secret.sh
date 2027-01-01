@@ -1,4 +1,5 @@
 #!/bin/bash
+# Only for an office that also wants the app for Linux, or apps before 0.1.0: others need no secret.
 # Takes the secret of our Google client from Bitwarden, for the server: deploy.sh puts google.env there.
 # Asks for the Bitwarden password itself, looks only at entries that match a few words, shows no secret, and locks again.
 set -euo pipefail

@@ -1,5 +1,5 @@
 # The cluster, as `kvo` calls it, and the address of the office. Copy this folder to a private repository of your own.
 CONTEXT=my-cluster
 NAME=office.example.com
-# For ../google-secret.sh, which makes google.env: the client ID from console.cloud.google.com
+# Usually empty. For ../google-secret.sh, which makes google.env: the client ID from console.cloud.google.com
 GOOGLE_CLIENT=
