@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -344,9 +345,13 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 		s.mu.Lock()
 		page := o.page
 		s.meetOf = o
+		address := "https://meet.google.com/" + name
+		if o.Email != "" { // the account of this office, also for who has several in their browser
+			address += "?authuser=" + url.QueryEscape(o.Email)
+		}
 		s.mu.Unlock()
 		context.AfterFunc(page.ctx, func() { s.endMeet(o) })
-		return nil, s.openMeet("https://meet.google.com/"+name, s.profileOf(o), func() { page.send("endCall", "you closed Google Meet") })
+		return nil, s.openMeet(address, s.profileOf(o), func() { page.send("endCall", "you closed Google Meet") })
 	case "closeMeet":
 		s.endMeet(o)
 	case "signInWithGoogle":
