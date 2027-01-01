@@ -103,9 +103,7 @@ type site struct {
 	openLink   func(address string) error                       // in the browser of the person
 	closeMeet  func()                                           // nil if it is not in our window
 	meetOf     *office
-	google     func(ctx context.Context, ask google.Ask, open func(address string) error) (google.Answer, error) // open is nil for the browser
-	showGoogle func(address, profile string, stop func()) error                                                  // Google inside the app; nil where that cannot be
-	hideGoogle func()
+	google     func(context.Context, google.Ask) (google.Answer, error)
 	stopGoogle context.CancelFunc // of the last one that asked
 	railPage   http.Handler
 	clientPage http.Handler
@@ -396,10 +394,5 @@ func (s *site) signInWithGoogle(o *office, ask google.Ask) (google.Answer, error
 	page := o.page
 	s.mu.Unlock()
 	defer context.AfterFunc(page.ctx, stop)()
-	if s.showGoogle == nil {
-		return s.google(ctx, ask, nil)
-	}
-	profile := s.profileOf(o)
-	defer s.hideGoogle()
-	return s.google(ctx, ask, func(address string) error { return s.showGoogle(address, profile, stop) })
+	return s.google(ctx, ask)
 }

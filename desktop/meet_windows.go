@@ -17,8 +17,3 @@ func showMeet(app *application.App, _ *application.WebviewWindow) (open func(add
 		return app.Browser.OpenURL(address)
 	}, nil, func(profile string) { _ = os.RemoveAll(meetFolder(profile)) } // Chrome may still have some of it open
 }
-
-// googleInApp is only on a Mac so far: elsewhere people sign in with their browser.
-func googleInApp(*application.App, func() *application.WebviewWindow) (func(address, profile string, stop func()) error, func()) {
-	return nil, nil
-}

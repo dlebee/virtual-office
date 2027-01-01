@@ -71,11 +71,8 @@ func run() error {
 			}
 		}},
 	})
-	site.google = func(ctx context.Context, ask google.Ask, open func(string) error) (google.Answer, error) {
-		if open == nil {
-			open = browser(app)
-		}
-		said, err := google.Authorize(ctx, ask, open)
+	site.google = func(ctx context.Context, ask google.Ask) (google.Answer, error) {
+		said, err := google.Authorize(ctx, ask, browser(app))
 		if err == nil {
 			application.InvokeAsync(come) // from the browser
 		}
@@ -94,7 +91,6 @@ func run() error {
 
 	site.openLink = browser(app)
 	site.openMeet, site.closeMeet, offices.forget = showMeet(app, window)
-	site.showGoogle, site.hideGoogle = googleInApp(app, func() *application.WebviewWindow { return window })
 
 	focused := func(is bool) func(*application.WindowEvent) {
 		return func(*application.WindowEvent) { offices.update(func() { offices.focused = is }) }
