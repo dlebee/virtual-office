@@ -11,7 +11,7 @@ import (
 // showMeet uses a window of Chrome, or a tab of the usual browser for who has no Chrome.
 func showMeet(app *application.App, _ *application.WebviewWindow) (open func(address, profile string, left func()) error, shut func(), forget func(profile string)) {
 	return func(address, profile string, _ func()) error {
-		if chromeWindow(address) == nil {
+		if chromeWindow(address, meetFolder(profile)) == nil {
 			return nil
 		}
 		return app.Browser.OpenURL(address)
