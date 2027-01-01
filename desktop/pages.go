@@ -106,7 +106,9 @@ type site struct {
 	googleReady  func(profile string) bool
 	googleSignIn func(profile, email string) bool
 	meetOf       *office
-	google       func(context.Context, google.Ask) (google.Answer, error)
+	google       func(ctx context.Context, ask google.Ask, open func(address string) error) (google.Answer, error) // open is nil for the browser
+	showGoogle   func(address, profile string, stop func()) error                                                  // Google inside the app; nil where that cannot be
+	hideGoogle   func()
 	stopGoogle   context.CancelFunc // of the last one that asked
 	railPage     http.Handler
 	clientPage   http.Handler
@@ -380,11 +382,12 @@ func (s *site) officeCall(ctx context.Context, o *office, what string, body []by
 		var ask struct {
 			Client, Nonce string
 			Link, Meet    bool
+			InApp         bool // the office wants the sign-in inside the app
 		}
 		if err := json.Unmarshal(body, &ask); err != nil {
 			return nil, err
 		}
-		return s.signInWithGoogle(o, google.Ask{Client: ask.Client, Nonce: ask.Nonce, Link: ask.Link, Meet: ask.Meet})
+		return s.signInWithGoogle(o, google.Ask{Client: ask.Client, Nonce: ask.Nonce, Link: ask.Link, Meet: ask.Meet}, ask.InApp)
 	default:
 		return nil, errors.New("no such call: " + what)
 	}
@@ -405,7 +408,7 @@ func (s *site) endMeet(o *office) {
 }
 
 // signInWithGoogle waits for the person in the browser. It stops when anybody asks again, or when the page goes away.
-func (s *site) signInWithGoogle(o *office, ask google.Ask) (google.Answer, error) {
+func (s *site) signInWithGoogle(o *office, ask google.Ask, inApp bool) (google.Answer, error) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	s.mu.Lock()
@@ -416,5 +419,10 @@ func (s *site) signInWithGoogle(o *office, ask google.Ask) (google.Answer, error
 	page := o.page
 	s.mu.Unlock()
 	defer context.AfterFunc(page.ctx, stop)()
-	return s.google(ctx, ask)
+	if !inApp || s.showGoogle == nil {
+		return s.google(ctx, ask, nil)
+	}
+	profile := s.profileOf(o)
+	defer s.hideGoogle()
+	return s.google(ctx, ask, func(address string) error { return s.showGoogle(address, profile, stop) })
 }

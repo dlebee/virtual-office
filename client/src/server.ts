@@ -120,13 +120,13 @@ export type GoogleSignIn = { challenge: string; value: string; code: string; ver
  */
 export async function askGoogle({ server }: { server: string }, meet = false): Promise<GoogleSignIn> {
   if (!desktop.signInWithGoogle) throw new Error('Signing in with Google needs the desktop app.')
-  const said = await post<{ challenge: string; client: string; public?: string; meet?: string; meets?: boolean }>(server, 'google/challenge', {})
+  const said = await post<{ challenge: string; client: string; public?: string; meet?: string; meets?: boolean; inApp?: boolean }>(server, 'google/challenge', {})
   const { challenge, client } = said
   meet ||= !!said.meets
   const open = meet ? said.meet : said.public // Google Meet needs a client of the office itself
   const link = !!open && !!desktop.googleByLink // the client without a secret sends people back with a link to the app
   const { value, nonce } = await newNonce(challenge, server)
-  return { challenge, value, ...await desktop.signInWithGoogle({ nonce, client: link ? open : client, ...(link && { link }), ...(meet && { meet }) }), ...(meet && { meet }) }
+  return { challenge, value, ...await desktop.signInWithGoogle({ nonce, client: link ? open : client, ...(link && { link }), ...(meet && { meet }), ...(said.inApp && { inApp: true }) }), ...(meet && { meet }) }
 }
 
 /** Lets the person connect Google Meet, once: this computer remembers it. Only for who wants it: signing in never asks. */

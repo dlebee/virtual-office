@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"time"
 
+	"office/desktop/google"
 	"office/desktop/meet"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -61,5 +62,18 @@ func googleForMeet(window func() *application.WebviewWindow) (ready func(profile
 				application.InvokeAsync(meet.Shut)
 				return false
 			}
+		}
+}
+
+// googleInApp lets people sign in to an office with Google inside the app, in the profile that its Meet uses. So one
+// sign-in is enough for both. Only for offices that ask for it: Google prefers the browser.
+func googleInApp(app *application.App, window func() *application.WebviewWindow) (show func(address, profile string, stop func()) error, hide func()) {
+	return func(address, profile string, stop func()) error {
+			application.InvokeSync(func() {
+				meet.OfficeSignIn(window().NativeWindow(), address, profile, stop, func(address string) { _ = app.Browser.OpenURL(address) }, func(link string) { google.Came(link) })
+			})
+			return nil
+		}, func() {
+			application.InvokeAsync(meet.ShutSignIn)
 		}
 }

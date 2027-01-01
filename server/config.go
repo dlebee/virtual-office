@@ -40,6 +40,9 @@ type Config struct {
 		Allow []string `yaml:"allow"`
 		// The office's own client at Google, of the type iOS, so without a secret. Google Meet needs one; signing in works without.
 		Client string `yaml:"client"`
+		// Where people sign in with Google: "browser" (the usual one, also without this line), or "app": inside the app, in the
+		// browser that its Google Meet uses, so one sign-in is enough for both. Google prefers the browser.
+		SignIn string `yaml:"sign_in"`
 	} `yaml:"google" json:"-"`
 	Admins []string `yaml:"admins" json:"-"`
 
@@ -224,6 +227,9 @@ func (c *Config) check() error {
 		spots("team "+team.ID, team.Spots)
 		center("team "+team.ID, team.Center)
 		teams[team.ID] = true
+	}
+	if !slices.Contains([]string{"", "browser", "app"}, c.Google.SignIn) {
+		bad("google.sign_in: %q is neither browser nor app", c.Google.SignIn)
 	}
 	if c.Google.Client != "" && !validGoogleClient.MatchString(c.Google.Client) {
 		bad("google.client: %q is not the ID of a client at Google, which ends in .apps.googleusercontent.com", c.Google.Client)

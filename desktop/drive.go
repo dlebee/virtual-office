@@ -154,3 +154,8 @@ func drive(s *offices, n *notifier, window *application.WebviewWindow) {
 func googleForMeet(func() *application.WebviewWindow) (func(profile string) bool, func(profile, email string) bool) {
 	return nil, nil
 }
+
+// googleInApp is only on a Mac so far: elsewhere people sign in with their browser.
+func googleInApp(*application.App, func() *application.WebviewWindow) (func(address, profile string, stop func()) error, func()) {
+	return nil, nil
+}

@@ -168,6 +168,9 @@ func routes(server *Server) http.Handler {
 			if slices.Contains(server.config.Providers, "meet") {
 				said["meets"] = true // so signing in can ask for Google Meet on the same page
 			}
+			if server.config.Google.SignIn == "app" {
+				said["inApp"] = true // the app shows Google itself, where it can
+			}
 			respond(w, said)
 		})
 		mux.HandleFunc("GET /join/{id}", serveJoin(os.Getenv("OFFICE_APP_URL")))

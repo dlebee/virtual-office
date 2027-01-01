@@ -4,6 +4,7 @@
 extern void meetWasLeft(void);
 extern void meetInChrome(char *address);
 extern void googleDone(int signedIn);
+extern void googleCame(char *link);
 extern void googleSignedInIs(int ask, int yes);
 
 // Google Meet, over the office in the same window. It is a page of its own beside the offices: neither can reach the other.
@@ -14,6 +15,7 @@ extern void googleSignedInIs(int ask, int yes);
 @property(copy) NSString *address;
 @property BOOL small;
 @property BOOL google; // somebody signs in to Google here, before their first Meet in this office
+@property BOOL office; // somebody signs in to the office with Google here, so its Meet knows them afterwards
 @property int grip; // which edges somebody holds; MOVE is the bar
 @property NSPoint from;
 @property NSRect held;
@@ -46,10 +48,12 @@ static BOOL within(NSString *host, NSString *domain) {
 	return button;
 }
 
-- (instancetype)initWithAddress:(NSString *)address profile:(NSString *)profile google:(BOOL)google {
+- (instancetype)initWithAddress:(NSString *)address profile:(NSString *)profile mode:(int)mode {
 	self = [super initWithFrame:NSMakeRect(0, 0, 800, 600)];
+	BOOL google = mode == 1, office = mode == 2;
 	self.address = address;
 	self.google = google;
+	self.office = office;
 	self.wantsLayer = YES;
 	self.layer.cornerRadius = 14;
 	self.layer.masksToBounds = YES;
@@ -67,14 +71,15 @@ static BOOL within(NSString *host, NSString *domain) {
 	self.page.UIDelegate = self;
 	[self addSubview:self.page];
 
-	self.title = [NSTextField labelWithString:google ? @"Sign in to Google" : @"Google Meet"];
+	self.title = [NSTextField labelWithString:office ? @"Sign in with Google" : google ? @"Sign in to Google" : @"Google Meet"];
 	self.title.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
 	self.title.lineBreakMode = NSLineBreakByTruncatingTail;
 	self.size = [self button:@"Smaller" action:@selector(resize)];
-	NSButton *leave = [self button:google ? @"Cancel" : @"Leave" action:@selector(leave)];
+	NSButton *leave = [self button:google || office ? @"Cancel" : @"Leave" action:@selector(leave)];
 	leave.contentTintColor = NSColor.systemRedColor;
-	NSButton *chrome = [self button:@"Open in Chrome" action:@selector(chrome)];
-	self.size.hidden = chrome.hidden = google;
+	NSButton *chrome = [self button:office ? @"Use my browser" : @"Open in Chrome" action:@selector(chrome)];
+	self.size.hidden = google || office;
+	chrome.hidden = google;
 	NSStackView *bar = [NSStackView stackViewWithViews:@[self.title, self.size, chrome, leave]];
 	bar.translatesAutoresizingMaskIntoConstraints = YES;
 	bar.distribution = NSStackViewDistributionFill;
@@ -220,7 +225,16 @@ static void shutPanel(void) {
 // Only Google is in here, so nobody types a password into another page. Everything else opens in the browser.
 - (void)webView:(WKWebView *)view decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
 	NSURL *url = action.request.URL;
+	if (self.office && [url.scheme isEqualToString:@"app.office.desktop"]) { // Google sends them back to the app: that is us
+		decide(WKNavigationActionPolicyCancel);
+		char *link = (char *)url.absoluteString.UTF8String;
+		googleCame(link);
+		if (panel == self) shutPanel();
+		return;
+	}
 	if (action.targetFrame && !action.targetFrame.isMainFrame) return decide(WKNavigationActionPolicyAllow);
+	// An office with a client of the other kind gets the answer on a port of this computer.
+	if (self.office && action.targetFrame && [url.scheme isEqualToString:@"http"] && [url.host isEqualToString:@"127.0.0.1"]) return decide(WKNavigationActionPolicyAllow);
 	if (action.targetFrame && [url.scheme isEqualToString:@"https"] && (within(url.host, @"google.com") || within(url.host, @"youtube.com"))) return decide(WKNavigationActionPolicyAllow);
 	decide(WKNavigationActionPolicyCancel);
 	if (action.navigationType == WKNavigationTypeLinkActivated && [url.scheme isEqualToString:@"https"]) [NSWorkspace.sharedWorkspace openURL:url];
@@ -236,7 +250,7 @@ static void shutPanel(void) {
 		googleDone(1);
 		return;
 	}
-	self.title.stringValue = [self.google ? @"Sign in to Google  ·  " : @"Google Meet  ·  " stringByAppendingString:view.URL.host ?: @""];
+	self.title.stringValue = [self.office ? @"Sign in with Google  ·  " : self.google ? @"Sign in to Google  ·  " : @"Google Meet  ·  " stringByAppendingString:view.URL.host ?: @""];
 }
 
 - (void)webView:(WKWebView *)view didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
@@ -268,17 +282,21 @@ void googleSignedIn(const char *profile, int ask) {
 	});
 }
 
-void openMeet(void *window, const char *address, const char *profile, int google) {
+void openMeet(void *window, const char *address, const char *profile, int mode) {
 	NSString *text = @(address);
 	if (panel && [panel.address isEqualToString:text]) return; // it is there
 	shutPanel();
-	panel = [[MeetPanel alloc] initWithAddress:text profile:@(profile) google:google != 0];
+	panel = [[MeetPanel alloc] initWithAddress:text profile:@(profile) mode:mode];
 	NSView *all = ((__bridge NSWindow *)window).contentView;
 	[all addSubview:panel positioned:NSWindowAbove relativeTo:nil];
 	[panel place];
 }
 
 void shutMeet(void) { shutPanel(); }
+
+void shutSignIn(void) {
+	if (panel.office) shutPanel();
+}
 
 void forgetMeet(const char *profile) {
 	NSUUID *own = [[NSUUID alloc] initWithUUIDString:@(profile)];

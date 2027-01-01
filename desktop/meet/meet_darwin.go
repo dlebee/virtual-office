@@ -7,6 +7,7 @@ package meet
 #include <stdlib.h>
 void openMeet(void *window, const char *address, const char *profile, int google);
 void googleSignedIn(const char *profile, int ask);
+void shutSignIn(void);
 void shutMeet(void);
 void forgetMeet(const char *profile);
 */
@@ -40,6 +41,21 @@ func show(window unsafe.Pointer, address, profile string, google C.int) {
 	defer C.free(unsafe.Pointer(id))
 	C.openMeet(window, text, id, google)
 }
+
+// OfficeSignIn shows Google for signing in to an office, with the same profile as its Meet: who signs in here is known
+// there. Google answers with a link to the app, which goes to whenCame. Someone can stop, or go on in their browser.
+func OfficeSignIn(window unsafe.Pointer, address, profile string, stopped func(), inBrowser func(address string), whenCame func(link string)) {
+	left, inChrome, came = stopped, inBrowser, whenCame
+	show(window, address, profile, 2)
+}
+
+// ShutSignIn takes that away, if it is still there. A Meet stays.
+func ShutSignIn() { C.shutSignIn() }
+
+var came func(link string)
+
+//export googleCame
+func googleCame(link *C.char) { go came(C.GoString(link)) }
 
 var (
 	signInEnded func(bool)
