@@ -249,14 +249,23 @@ static void shutPanel(void) {
 
 @end
 
-// Whether this office is signed in to Google, by the cookie that Google keeps for that.
+// Whether this office is signed in to Google, by the cookie that Google keeps for that. The cookies of a profile only
+// answer while a page of it is there, so an empty one is, until they did.
 void googleSignedIn(const char *profile, int ask) {
-	[storeOf(@(profile)).httpCookieStore getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
-		int yes = 0;
-		for (NSHTTPCookie *cookie in cookies)
-			if (within(cookie.domain.length && [cookie.domain hasPrefix:@"."] ? [cookie.domain substringFromIndex:1] : cookie.domain, @"google.com") && cookie.value.length && ([cookie.name isEqualToString:@"SID"] || [cookie.name isEqualToString:@"__Secure-1PSID"])) yes = 1;
-		googleSignedInIs(ask, yes);
-	}];
+	WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
+	configuration.websiteDataStore = storeOf(@(profile));
+	WKWebView *page = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:configuration];
+	[page loadHTMLString:@"" baseURL:[NSURL URLWithString:@"https://accounts.google.com/"]];
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+		[configuration.websiteDataStore.httpCookieStore getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
+			int yes = 0;
+			for (NSHTTPCookie *cookie in cookies)
+				if ([cookie.domain hasSuffix:@"google.com"] && cookie.value.length && ([cookie.name isEqualToString:@"SID"] || [cookie.name isEqualToString:@"__Secure-1PSID"] || [cookie.name isEqualToString:@"__Secure-3PSID"])) yes = 1;
+			NSLog(@"Google in the browser of this office: %lu cookies, signed in: %d", (unsigned long)cookies.count, yes);
+			[page stopLoading]; // it stayed until here
+			googleSignedInIs(ask, yes);
+		}];
+	});
 }
 
 void openMeet(void *window, const char *address, const char *profile, int google) {
