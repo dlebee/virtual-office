@@ -24,6 +24,7 @@ export function Door() {
   const [there, setThere] = useState<Found>() // an office that needs more than a password
   const [waiting, setWaiting] = useState(false) // for the browser
   const [hinted, setHinted] = useState(false) // they read what to tick at Google
+  const [understood, setUnderstood] = useState(false)
   const visit = useRef(0) // the last time that we went to Google
   const [code, setCode] = useState('')
   const [known] = useState(profile)
@@ -175,7 +176,8 @@ export function Door() {
         <h1>{there.door.company}</h1>
         <p>{waiting ? 'Go on in your browser, then come back.' : 'This opens your browser.'}</p>
         {there.door.meet && <Typed text="This office uses Google Meet. On the next page, Google shows a box for Google Meet. Tick it, so you can start meetings here." done={() => setHinted(true)} />}
-        <button class="gold" disabled={!!there.door.meet && !hinted}>{waiting ? 'Open the browser again' : 'Sign in with Google'}</button>
+        {there.door.meet && hinted && <label class="understood"><input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.currentTarget.checked)} /> I understand</label>}
+        <button class="gold" disabled={!!there.door.meet && !understood}>{waiting ? 'Open the browser again' : 'Sign in with Google'}</button>
         <small>Guests need no Google account: open the link of your invitation, or go back and paste it.</small>
         <button type="button" class="plain" onClick={restart}>Another office</button>
         <p class="problem" role="status">{notice}</p>
