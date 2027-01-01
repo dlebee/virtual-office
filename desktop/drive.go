@@ -149,3 +149,8 @@ func drive(s *offices, n *notifier, window *application.WebviewWindow) {
 	})
 	go func() { log.Println(http.ListenAndServe(os.Getenv("OFFICE_DRIVE"), nil)) }()
 }
+
+// googleInApp is only on a Mac so far: elsewhere people sign in with their browser.
+func googleInApp(*application.App, func() *application.WebviewWindow) (func(address, profile string, stop func()) error, func()) {
+	return nil, nil
+}
