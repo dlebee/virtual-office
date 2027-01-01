@@ -207,8 +207,8 @@ await finish(async () => {
   await goTo(boss, 'hall/spot-1'); await goTo(guest, 'hall/spot-1')
   await live(boss, 'Sam Miller (guest)'); await live(guest, 'Boss'); await shot(boss, '14-call')
 
-  // Google Meet is an extra: signing in never asked for it, and a no leaves the call as it is
-  assert.ok(asked.length > 3 && asked.every((scope) => scope === 'openid email profile'), asked.join('\n'))
+  // Google Meet is an extra: signing in asked for it on the same page, and a no there or later leaves the call as it is
+  assert.ok(asked.length > 3 && asked.every((scope) => scope.startsWith('openid email profile')), asked.join('\n'))
   const meet = async () => {
     const [tab] = await Promise.all([boss.context().waitForEvent('page'), boss.getByRole('button', { name: 'Switch to Google Meet' }).click()])
     boss.comeBack(await tab.getByRole('link', { name: 'Boss' }).getAttribute('href')); await tab.close()
@@ -224,9 +224,9 @@ await finish(async () => {
   for (const page of [boss, guest]) { await page.getByText('Open Google Meet again').waitFor(); await silent(page, 'whoever is in Meet') }
   for (const page of [boss, guest]) await until(page, 'it opens for everybody there', () => window.opened?.join() === 'abc-defg-hij')
   assert.equal(await mac.evaluate(() => window.opened), undefined, 'it opened for somebody who is not at the spot')
-  await boss.getByRole('button', { name: 'Google Meet settings' }).click(); await boss.getByText('Connected as boss@acme.com').waitFor()
+  await boss.getByRole('button', { name: 'Your Google Meet account' }).click(); await boss.getByText('Connected as boss@acme.com').waitFor()
   await shot(boss, '17-meet')
-  await boss.getByRole('button', { name: 'Google Meet settings' }).click()
+  await boss.getByRole('button', { name: 'Your Google Meet account' }).click()
   assert.equal(await guest.evaluate(() => window.opened.length), 1, 'it opened again by itself')
   await boss.getByRole('button', { name: 'Switch to LiveKit' }).click()
   await guest.getByText('Join LiveKit').waitFor(); await silent(guest, 'Sam')
@@ -266,7 +266,7 @@ await finish(async () => {
   await boss.getByRole('button', { name: 'Switch to Google Meet' }).click()
   await until(boss, 'Meet opens again', () => window.opened?.length === 2)
   assert.equal(asked.length, before, 'it asked again')
-  await boss.getByRole('button', { name: 'Google Meet settings' }).click(); await boss.getByRole('button', { name: 'Disconnect' }).click()
+  await boss.getByRole('button', { name: 'Your Google Meet account' }).click(); await boss.getByRole('button', { name: 'Disconnect' }).click()
   await boss.getByText('Google Meet is disconnected.').waitFor()
   assert.equal(await boss.evaluate(() => localStorage.getItem('office.meet')), null)
   assert.equal(kept, 'new', 'Google was not told')

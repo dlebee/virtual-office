@@ -162,7 +162,11 @@ func routes(server *Server) http.Handler {
 				http.Error(w, "too many sign-ins from your address; try again in a few minutes", http.StatusTooManyRequests)
 				return
 			}
-			respond(w, map[string]string{"challenge": challenge, "client": google.client, "public": google.public, "meet": google.meet}) // the app takes public, if it can
+			said := map[string]any{"challenge": challenge, "client": google.client, "public": google.public, "meet": google.meet} // the app takes public, if it can
+			if slices.Contains(server.config.Providers, "meet") {
+				said["meets"] = true // so signing in can ask for Google Meet on the same page
+			}
+			respond(w, said)
 		})
 		mux.HandleFunc("GET /join/{id}", serveJoin(os.Getenv("OFFICE_APP_URL")))
 	}

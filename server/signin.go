@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/livekit/protocol/auth"
+	"golang.org/x/oauth2"
 )
 
 // Login is what somebody sends to sign in. Which parts depends on the way.
@@ -22,6 +23,7 @@ type Login struct {
 	Redirect  string `json:"redirect"`  // where the app got the code
 	Challenge string `json:"challenge"` // of ours
 	Value     string `json:"value"`     // of the app; see nonceFor
+	Meet      bool   `json:"meet"`      // they were asked for Google Meet on the same page
 	// an invitation
 	Invitation string `json:"invitation"`
 	Link       string `json:"link"` // the proof of its secret
@@ -57,7 +59,12 @@ func (s *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
 	from := addressOf(r, s.proxies)
 	var account Account
 	err = nil
-	if login.Invitation == "" {
+	var meet oauth2.TokenSource // only if they allowed it; signing in works without
+	google, _ := s.auth.(*googleAuth)
+	if login.Invitation != "" {
+	} else if google != nil && login.Meet && slices.Contains(s.config.Providers, "meet") {
+		account, err = google.identify(r.Context(), login, &meet)
+	} else {
 		account, err = s.auth.Identify(r.Context(), login)
 	}
 	var who claims
@@ -78,7 +85,11 @@ func (s *Server) serveLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 		return
 	}
-	s.letIn(w, who, name)
+	grant := ""
+	if meet != nil && who.Email != "" {
+		grant = s.keepMeet(google, who.Email, meet, login.Redirect)
+	}
+	s.letIn(w, who, name, grant)
 }
 
 func (s *Server) signIn(login Login, account Account, old claims) (who claims, name string, err error) {
@@ -117,18 +128,23 @@ func (s *Server) serveRenew(w http.ResponseWriter, r *http.Request) {
 	if guest != nil {
 		name = guest.Full
 	}
-	s.letIn(w, who, name)
+	s.letIn(w, who, name, "")
 }
 
-func (s *Server) letIn(w http.ResponseWriter, who claims, name string) {
+// letIn also gives the sealed permission for Google Meet, if they just gave one: their computer keeps it.
+func (s *Server) letIn(w http.ResponseWriter, who claims, name, grant string) {
 	token, err := s.tokens.issue(who)
 	if err != nil {
 		slog.Error("no token", "error", err)
 		http.Error(w, "could not sign you in", http.StatusInternalServerError)
 		return
 	}
-	respond(w, map[string]any{"token": token, "config": s.config, "key": s.auth.Key(),
-		"you": you{Name: name, Email: who.Email, Admin: s.isAdmin(who), Guest: who.Guest}})
+	answer := map[string]any{"token": token, "config": s.config, "key": s.auth.Key(),
+		"you": you{Name: name, Email: who.Email, Admin: s.isAdmin(who), Guest: who.Guest}}
+	if grant != "" {
+		answer["grant"] = grant
+	}
+	respond(w, answer)
 }
 
 // admit looks at a token, and whether its person may still come in: the list or their visit may have changed since.

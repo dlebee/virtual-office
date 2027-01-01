@@ -262,3 +262,28 @@ func TestMeetIsRemembered(t *testing.T) {
 		t.Fatal("it works again")
 	}
 }
+
+// Signing in can ask for Google Meet on the same page. Who allows it there is connected; who does not still gets in.
+func TestSignInWithMeet(t *testing.T) {
+	signIn := func(google *fakeGoogle, meet bool) (*testOffice, answer) {
+		o := openOffice(t, google, memoryStore{}, []string{"acme.com"}, nil)
+		o.config.Providers = []string{"livekit", "meet"}
+		login := o.login(o.site.URL, boss)
+		login.Meet = meet
+		return o, o.post("/api/login", login)
+	}
+	grantOf := func(a answer) string {
+		var kept struct{ Grant string }
+		_ = json.Unmarshal([]byte(a.Text), &kept)
+		return kept.Grant
+	}
+	if o, a := signIn(newFakeGoogle(t), true); a.Status != http.StatusOK || grantOf(a) == "" || len(o.meetSessions) != 1 {
+		t.Fatal("allowed, but not connected: ", a.Status, a.Text)
+	}
+	if o, a := signIn(fakeGoogleWithScope(t, "openid email profile"), true); a.Status != http.StatusOK || grantOf(a) != "" || len(o.meetSessions) != 0 {
+		t.Fatal("they said no to Meet: ", a.Status, a.Text)
+	}
+	if o, a := signIn(newFakeGoogle(t), false); a.Status != http.StatusOK || grantOf(a) != "" || len(o.meetSessions) != 0 {
+		t.Fatal("nobody asked for Meet: ", a.Status, a.Text)
+	}
+}

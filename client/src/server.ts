@@ -75,7 +75,7 @@ export async function find(typed: string): Promise<Found> {
 }
 
 const post = <T,>(server: string, path: string, body: object) => request<T>(`${server}/api/${path}`, { method: 'POST', body: JSON.stringify({ ...app, ...body }) })
-type Answer = { token: string; config: Config; you: You; key: string }
+type Answer = { token: string; config: Config; you: You; key: string; grant?: string }
 
 const savedFor = (server: string) => {
   const known = savedLogin()
@@ -112,17 +112,21 @@ export async function connect({ server, door }: Found, password?: string): Promi
   return signedIn({ ...saved, token: answer.token }, answer)
 }
 
-export type GoogleSignIn = { challenge: string; value: string; code: string; verifier: string; redirect: string }
+export type GoogleSignIn = { challenge: string; value: string; code: string; verifier: string; redirect: string; meet?: boolean }
 
-/** Lets the person sign in with Google, in the browser. */
+/**
+ * Lets the person sign in with Google, in the browser. In an office with Google Meet the same page asks for that, too, so
+ * nobody goes to Google twice. Who says no to it there still gets in.
+ */
 export async function askGoogle({ server }: { server: string }, meet = false): Promise<GoogleSignIn> {
   if (!desktop.signInWithGoogle) throw new Error('Signing in with Google needs the desktop app.')
-  const said = await post<{ challenge: string; client: string; public?: string; meet?: string }>(server, 'google/challenge', {})
+  const said = await post<{ challenge: string; client: string; public?: string; meet?: string; meets?: boolean }>(server, 'google/challenge', {})
   const { challenge, client } = said
+  meet ||= !!said.meets
   const open = meet ? said.meet : said.public // Google Meet needs a client of the office itself
   const link = !!open && !!desktop.googleByLink // the client without a secret sends people back with a link to the app
   const { value, nonce } = await newNonce(challenge, server)
-  return { challenge, value, ...await desktop.signInWithGoogle({ nonce, client: link ? open : client, ...(link && { link }), ...(meet && { meet }) }) }
+  return { challenge, value, ...await desktop.signInWithGoogle({ nonce, client: link ? open : client, ...(link && { link }), ...(meet && { meet }) }), ...(meet && { meet }) }
 }
 
 /** Lets the person connect Google Meet, once: this computer remembers it. Only for who wants it: signing in never asks. */
@@ -150,6 +154,7 @@ export async function endMeet({ server, login, you: { email = '' } }: Session) {
 
 export async function finishGoogle({ server, door }: Found, google: GoogleSignIn) {
   const answer = await post<Answer>(server, 'login', { ...google, token: savedFor(server)?.token })
+  if (answer.grant && answer.you.email) saveMeet({ server, email: answer.you.email, grant: answer.grant })
   return signedIn({ server, salt: door.auth.salt, token: answer.token, secret: answer.key }, answer)
 }
 

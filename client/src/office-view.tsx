@@ -1,4 +1,4 @@
-import { PersonStanding, Armchair, ArrowLeftRight, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronDown, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X } from 'lucide-preact'
+import { PersonStanding, Armchair, ArrowLeftRight, ArrowUpFromLine, CalendarPlus, Footprints, Ghost, ChevronDown, ChevronUp, DoorOpen, LayoutGrid, Link as LinkIcon, LogOut, Map as MapIcon, Maximize, MessageCircle, Mic, MicOff, Plus, Rotate3d, RotateCcw, RotateCw, SmilePlus, Undo2, UserPlus, Video as VideoIcon, VideoOff, Users, Volume2, X, UserCog } from 'lucide-preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { looksOf } from './avatars'
 import { Badge, badgePicture } from './badge'
@@ -490,8 +490,8 @@ export function OfficeView({ session }: { session: Session }) {
               <button class="switch" title="For everyone at this spot" onClick={() => (usingMeet ? switchProvider(meeting, 'livekit') : void useMeet(meeting))}>
                 <ArrowLeftRight size={17} /> Switch to {usingMeet ? 'LiveKit' : 'Google Meet'}
               </button>
-              {session.you.email && <IconButton small label="Google Meet settings" icon={ChevronUp} onClick={open('meet')} />}
             </span>}
+            {current && canSwitch && session.you.email && <IconButton label="Your Google Meet account" icon={UserCog} onClick={open('meet')} />}
             {meetCode ? <button class="gold" onClick={() => void openMeet(meetCode)}>Open Google Meet again</button>
               : usingMeet ? session.you.email && !now?.canMeet && <button class="gold" onClick={() => void useMeet(meeting)}>Connect Google Meet</button>
               : waiting ? <button class="gold" onClick={() => joinLiveKit(meeting)}>Join LiveKit</button>
