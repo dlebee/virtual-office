@@ -11,7 +11,7 @@ its own that you install next to it.
 
 For calls, get [LiveKit](https://github.com/livekit/livekit/releases) and put `livekit-server` in this folder or in the
 `PATH`: the office starts it by itself. Or let the office use LiveKits that run elsewhere, such as the image
-`livekit/livekit-server`: `OFFICE_LIVEKITS` in `.env`. Only Google Meet and no LiveKit at all is `call_providers: [meet]` in
+`livekit/livekit-server`: `OFFICE_LIVEKITS` in `.env`. Only Google Meet and no LiveKit at all is `callProviders: [meet]` in
 `office.yaml`.
 
 Open to the internet: 443 for the app, and for calls 7891 (TCP) and 7892 (UDP), straight to this computer and not through

@@ -74,7 +74,7 @@ to the disk. Another way to keep things, such as a database, is another `Store` 
 
 ## Call providers
 
-Set `call_providers` in `server/office.yaml` and restart the server. Update the desktop client too.
+Set `callProviders` in `server/office.yaml` and restart the server. Update the desktop client too.
 
 - `[livekit]` is the default and keeps automatic calls at meeting spots.
 - `[meet]` runs without a LiveKit server or media ports. For local setup, run `cd client && npm install` to skip the LiveKit installation in `make setup`.

@@ -21,7 +21,7 @@ function build() {
   copyFileSync('test/signin/fake.go', join(app, 'google/fake.go'))
   copyFileSync('test/signin/main.go', join(app, 'signin/main.go'))
   execFileSync('go', ['build', '-o', 'sign-in', './signin'], { cwd: app, stdio: 'inherit' })
-  const config = readFileSync('../server/office.yaml', 'utf8').replace('call_providers: [livekit]', 'call_providers: [livekit, meet]').replace(/^(admins|google):.*\n(^[ \t]+.*\n)*/gm, '')
+  const config = readFileSync('../server/office.yaml', 'utf8').replace('callProviders: [livekit]', 'callProviders: [livekit, meet]').replace(/^(admins|google):.*\n(^[ \t]+.*\n)*/gm, '')
   writeFileSync(join(folder, 'google.yaml'), `${config}\nadmins: [boss@acme.com]\ngoogle:\n  allow: [acme.com, "*.acme.com"]\n  client: ${MEET}\n`)
 }
 

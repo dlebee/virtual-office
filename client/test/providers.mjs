@@ -5,7 +5,7 @@ import { enter, finish, folder, launch, live, open, signIn, silent, startOffice,
 
 await finish(async () => {
   const config = join(folder, 'mixed.yaml')
-  writeFileSync(config, readFileSync('../server/office.yaml', 'utf8').replace('call_providers: [livekit]', 'call_providers: [meet, livekit]'))
+  writeFileSync(config, readFileSync('../server/office.yaml', 'utf8').replace('callProviders: [livekit]', 'callProviders: [meet, livekit]'))
   const site = await startOffice(8180, { env: { OFFICE_CONFIG: config } })
   const browser = await launch()
   // Nobody here can start a Meet, so the call is here, at once. The choice itself is in signin.mjs, which has a Google.
@@ -24,7 +24,7 @@ await finish(async () => {
   // A Meet-only deployment has no LiveKit executable or media proxy.
   ana.leaving = ben.leaving = true
   await stopOffice()
-  writeFileSync(config, readFileSync(config, 'utf8').replace('call_providers: [meet, livekit]', 'call_providers: [meet]'))
+  writeFileSync(config, readFileSync(config, 'utf8').replace('callProviders: [meet, livekit]', 'callProviders: [meet]'))
   await startOffice(8180, { env: { OFFICE_CONFIG: config, PATH: folder } })
   assert.equal((await fetch('http://127.0.0.1:8180/media/rtc')).status, 404)
   const cleo = await open(browser, site)

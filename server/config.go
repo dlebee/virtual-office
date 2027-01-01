@@ -20,18 +20,18 @@ type Board struct {
 
 type Config struct {
 	Boards        []Board  `yaml:"boards" json:"boards,omitempty"`
-	Providers     []string `yaml:"call_providers" json:"callProviders"`
+	Providers     []string `yaml:"callProviders" json:"callProviders"`
 	Company       string   `yaml:"company" json:"company"`
 	Image         string   `yaml:"image" json:"image,omitempty"` // like that of a team, for the list of offices in the app
 	picture       *picture
-	HallwaySpots  []int        `yaml:"hallway_spots" json:"hallwaySpots"`
-	SharedOffices Shared       `yaml:"shared_offices" json:"sharedOffices"`
-	CommonAreas   []CommonArea `yaml:"common_areas" json:"commonAreas"`
+	HallwaySpots  []int        `yaml:"hallwaySpots" json:"hallwaySpots"`
+	SharedOffices Shared       `yaml:"sharedOffices" json:"sharedOffices"`
+	CommonAreas   []CommonArea `yaml:"commonAreas" json:"commonAreas"`
 	Teams         []Team       `yaml:"teams" json:"teams"`
-	ExtraSpots    int          `yaml:"extra_spots" json:"extraSpots"`
-	KeepDesksDays int          `yaml:"keep_desks_days" json:"keepDesksDays"`
-	ChatHistory   int          `yaml:"chat_history" json:"chatHistory"`
-	KeepChatsDays int          `yaml:"keep_chats_days" json:"keepChatsDays"`
+	ExtraSpots    int          `yaml:"extraSpots" json:"extraSpots"`
+	KeepDesksDays int          `yaml:"keepDesksDays" json:"keepDesksDays"`
+	ChatHistory   int          `yaml:"chatHistory" json:"chatHistory"`
+	KeepChatsDays int          `yaml:"keepChatsDays" json:"keepChatsDays"`
 
 	Centerpiece *Centerpiece `yaml:"centerpiece" json:"centerpiece,omitempty"`
 
@@ -42,7 +42,7 @@ type Config struct {
 		Client string `yaml:"client"`
 		// Where people sign in with Google: "browser" (the usual one, also without this line), or "app": inside the app, in the
 		// browser that its Google Meet uses, so one sign-in is enough for both. Google prefers the browser.
-		SignIn string `yaml:"sign_in"`
+		SignIn string `yaml:"signIn"`
 	} `yaml:"google" json:"-"`
 	Admins []string `yaml:"admins" json:"-"`
 
@@ -177,12 +177,12 @@ func (c *Config) check() error {
 		}
 	}
 	if c.Providers != nil && len(c.Providers) == 0 {
-		bad("call_providers needs at least one provider")
+		bad("callProviders needs at least one provider")
 	}
 	seen := map[string]bool{}
 	for _, provider := range c.Providers {
 		if provider != "livekit" && provider != "meet" || seen[provider] {
-			bad("call_providers: use livekit and meet at most once each (got %q)", provider)
+			bad("callProviders: use livekit and meet at most once each (got %q)", provider)
 		}
 		seen[provider] = true
 	}
@@ -200,10 +200,10 @@ func (c *Config) check() error {
 		}
 	}
 
-	spots("hallway_spots", c.HallwaySpots)
-	spots("shared_offices", c.SharedOffices.Spots)
+	spots("hallwaySpots", c.HallwaySpots)
+	spots("sharedOffices", c.SharedOffices.Spots)
 	if c.SharedOffices.Max < 0 || c.SharedOffices.Max > 0 && c.SharedOffices.Desks < 1 {
-		bad("shared_offices: max cannot be negative, and each needs at least 1 desk")
+		bad("sharedOffices: max cannot be negative, and each needs at least 1 desk")
 	}
 	teams := map[string]bool{}
 	for _, area := range c.CommonAreas {
@@ -229,7 +229,7 @@ func (c *Config) check() error {
 		teams[team.ID] = true
 	}
 	if !slices.Contains([]string{"", "browser", "app"}, c.Google.SignIn) {
-		bad("google.sign_in: %q is neither browser nor app", c.Google.SignIn)
+		bad("google.signIn: %q is neither browser nor app", c.Google.SignIn)
 	}
 	if c.Google.Client != "" && !validGoogleClient.MatchString(c.Google.Client) {
 		bad("google.client: %q is not the ID of a client at Google, which ends in .apps.googleusercontent.com", c.Google.Client)
@@ -245,13 +245,13 @@ func (c *Config) check() error {
 		}
 	}
 	if c.KeepDesksDays < 1 {
-		bad("keep_desks_days must be at least 1")
+		bad("keepDesksDays must be at least 1")
 	}
 	if c.ChatHistory < 1 || c.ChatHistory > 2000 || c.KeepChatsDays < 1 {
-		bad("chat_history must be 1 to 2000 messages, and keep_chats_days at least 1")
+		bad("chatHistory must be 1 to 2000 messages, and keepChatsDays at least 1")
 	}
 	if c.ExtraSpots < 0 {
-		bad("extra_spots cannot be negative")
+		bad("extraSpots cannot be negative")
 	}
 	return errors.Join(problems...)
 }

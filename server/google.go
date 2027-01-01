@@ -316,7 +316,7 @@ func googleFromEnv(config *Config) (*googleAuth, error) {
 		g.public = ""
 	}
 	if slices.Contains(config.Providers, "meet") && g.meet == "" && g.client == "" {
-		return nil, errors.New("call_providers has meet, which needs a client of your own at Google: put its ID in google.client. See the README")
+		return nil, errors.New("callProviders has meet, which needs a client of your own at Google: put its ID in google.client. See the README")
 	}
 	return g, nil
 }
