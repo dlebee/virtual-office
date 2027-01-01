@@ -5,6 +5,9 @@ git tag client/0.2.0 && git push origin client/0.2.0     # the apps
 git tag server/0.2.0 && git push origin server/0.2.0     # the server
 ```
 
+First write what is new in `packaging/notes/client-0.2.0.md` (or `server-0.2.0.md`) and push it to main: that is the text of
+the release. Without it the pipeline stops at once.
+
 The tag must be on `main`. Each has its own pipeline, `.github/workflows/client.yml` and `server.yml`, which tests, builds,
 signs and publishes. So the apps and the server can move at different versions:
 

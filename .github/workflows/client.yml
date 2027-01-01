@@ -39,6 +39,10 @@ jobs:
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "::error::tag $TAG points at $GITHUB_SHA, which is not on main"; exit 1
           fi
+          notes="packaging/notes/client-$version.md"
+          if ! [[ -s "$notes" ]]; then
+            echo "::error::write what is new in $notes first, and tag the commit that has it"; exit 1
+          fi
           source packaging/app.env
           {
             echo "version=$version"
@@ -348,6 +352,8 @@ jobs:
     permissions:
       contents: write # create the release and upload its files
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, sparse-checkout: packaging/notes}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: {pattern: release-*, path: dist, merge-multiple: true}
       - name: Checksums
@@ -359,6 +365,6 @@ jobs:
           prerelease: ${{ needs.version.outputs.prerelease }}
           # "Latest" on GitHub is always the app, which is what people come for.
           make_latest: ${{ needs.version.outputs.prerelease == 'false' }}
-          generate_release_notes: true
+          body_path: packaging/notes/client-${{ needs.version.outputs.version }}.md
           fail_on_unmatched_files: true
           files: dist/*
