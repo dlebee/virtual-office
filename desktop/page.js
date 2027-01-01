@@ -53,6 +53,7 @@
       onDevices: on('devices'), setDevices: (part) => void call('devices', part),
       show: (id) => void call('show', id), remove: (id) => void call('remove', id), signOut: (id) => void call('signOut', id), add: () => void call('add'),
       sideBySide: (on) => void call('sideBySide', Number(on)),
+      ...(!IN_BROWSER && { source: () => void call('source', 0) }), // a browser opens the link itself
     };
     return;
   }

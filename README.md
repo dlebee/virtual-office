@@ -1,7 +1,7 @@
 # 3D Virtual Office
 
-A small virtual office, seen from above. Everybody is a robot that can take a desk, walk around and meet others.
-It is an experiment, and "3d virtual office" is only a code name.
+A small virtual office, seen from above. Everybody is a small figure that can take a desk, walk around and meet
+others. Companies run their own.
 
 - `server/`: the Go server. It knows who is where, and runs LiveKit when enabled.
 - `client/`: what people see (Preact and Three.js).
@@ -162,3 +162,21 @@ What this does not protect from:
   `OFFICE_TOKEN_KEY` to end it sooner.
 
 Another way to sign in is another `Auth` in `server/auth.go`.
+
+## License
+
+Copyright (C) 2026 David Lebee and the people who contributed.
+
+This is free software under the [GNU Affero General Public License, version 3](LICENSE) only. You may use, change, share and sell
+it. If you share it, or let others use a changed version over a network, offer them its source under the same license. It comes
+without any warranty.
+
+Not part of that license, and no permission to use them:
+
+- The name "3D Virtual Office" and its logo, in `brand/` and in the icons of the app. Run the app and the server as they are
+  with them; give a changed version that you share a name and a logo of its own.
+- The names and logos of others, which belong to them: Creditcoin and Gluwa in `deploy/gluwa/` and `map/centerpieces/`.
+  Google, LiveKit, GIPHY and KLIPY are trademarks of their owners.
+
+Would the AGPL not work for your company, or do you want help with running an office? Ask in an
+[issue](https://github.com/dlebee/virtual-office/issues). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).

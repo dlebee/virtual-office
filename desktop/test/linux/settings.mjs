@@ -72,6 +72,8 @@ await test(200, async (apps) => {
   assert.equal(await page.locator('.entry').count(), 2)
   await page.getByRole('tab', { name: 'About' }).click()
   await page.getByText(/^Version /).waitFor()
+  assert.equal(await page.getByRole('link', { name: 'Source code and license' }).getAttribute('href'), 'https://github.com/dlebee/virtual-office')
+  await page.screenshot({ path: '/pictures/about.png' })
   await page.keyboard.press('Escape')
   assert.equal(await page.getByRole('dialog').count(), 0)
   await page.reload()

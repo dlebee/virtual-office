@@ -39,6 +39,7 @@ dialog { width: min(600px, 92vw); padding: 0; border: 0; border-radius: 18px; ba
 dialog::backdrop { background: #1b2a4199; }
 dialog b, dialog button { font-weight: 600; }
 dialog small { color: #5d6675; font-size: 13px; }
+dialog small a { color: #2c5c8f; }
 dialog header { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 10px 22px; }
 dialog h1 { margin: 0; font-size: 20px; }
 #close { width: 32px; height: 32px; border-radius: 50%; font-size: 22px; line-height: 1; }

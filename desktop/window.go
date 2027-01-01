@@ -86,6 +86,7 @@ func run() error {
 		Mac: application.MacWindow{WebviewPreferences: application.MacWebviewPreferences{EnableAutoplayWithoutUserAction: application.Enabled}},
 	})
 
+	site.openLink = browser(app)
 	site.openMeet, site.closeMeet, offices.forget = showMeet(app, window)
 
 	focused := func(is bool) func(*application.WindowEvent) {

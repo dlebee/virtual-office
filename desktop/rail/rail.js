@@ -116,6 +116,7 @@ tabs.forEach((tab, i) => {
   };
 });
 document.getElementById('version').textContent = `Version ${window.rail.version}`;
+if (window.rail.source) document.getElementById('source').onclick = (e) => { e.preventDefault(); window.rail.source(); }; // the window has no tabs
 document.getElementById('gear').onclick = () => {
   leaving = 0;
   listOffices();

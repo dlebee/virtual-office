@@ -99,6 +99,7 @@ type site struct {
 	coming     map[*office]*page // the nil office is the rail
 	notify     func(o *office, title, body, channel string)
 	openMeet   func(address, profile string, left func()) error // left is for who leaves it there
+	openLink   func(address string) error                       // in the browser of the person
 	closeMeet  func()                                           // nil if it is not in our window
 	meetOf     *office
 	google     func(ctx context.Context, client, nonce string, meet bool) (google.Answer, error)
@@ -220,6 +221,9 @@ func (s *site) start(w http.ResponseWriter, o *office) {
 	).WriteString(w, string(document))
 }
 
+// Where the source is: the license wants people to find it.
+const sourceCode = "https://github.com/dlebee/virtual-office"
+
 func (s *site) railCall(ctx context.Context, what string, body []byte) (any, error) {
 	if inBrowser {
 		if done, err := s.browserCall(what, body); done || err != nil {
@@ -246,6 +250,11 @@ func (s *site) railCall(ctx context.Context, what string, body []byte) (any, err
 		s.signOut(id)
 	case "remove":
 		s.remove(id)
+	case "source":
+		if s.openLink == nil {
+			return nil, errors.New("no browser")
+		}
+		return nil, s.openLink(sourceCode)
 	default:
 		return nil, errors.New("no such call: " + what)
 	}
