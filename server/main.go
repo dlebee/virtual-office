@@ -167,6 +167,9 @@ func routes(server *Server) http.Handler {
 		mux.HandleFunc("GET /join/{id}", serveJoin(os.Getenv("OFFICE_APP_URL")))
 	}
 	mux.HandleFunc("GET /api/link", server.serveLink)
+	if site := os.Getenv("OFFICE_SITE"); site != "" {
+		mux.HandleFunc("GET /{page...}", serveSite(site))
+	}
 
 	// Clients reach the video server through this one, so there is a single address to know.
 	if slices.Contains(server.config.Providers, "livekit") {

@@ -18,6 +18,7 @@ build=$(mktemp -d); mkdir "$build/srv"; trap 'rm -rf "$build"' EXIT
 (cd ../server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -X main.version=$(git describe --always --dirty)" -o "$build/srv/office.new" .)
 cp "$office"/*.glb "$build/srv/" 2>/dev/null || true # its 3D models, if it has any
 for image in "$office"/*.png "$office"/*.jpg "$office"/*.webp "$office"/*.svg; do [ ! -e "$image" ] || cp "$image" "$build/srv/"; done # logos
+mkdir "$build/srv/site"; cp "$office"/site/*.html "$build/srv/site/" 2>/dev/null || true # its web pages, if it has any
 cp "$office/office.yaml" "$build/srv/office.yaml" # this office's own settings; not in git, as it has people's addresses
 install -m 600 google.env "$build/srv/google.env" # from google-secret.sh; not in git
 
@@ -33,7 +34,8 @@ COPYFILE_DISABLE=1 tar czf - --no-xattrs -C "$build/srv" . | vm sh -c '
   install -m 755 "$new/office.new" /srv/office/office.new && mv /srv/office/office.new /srv/office/office
   install -m 644 "$new/office.yaml" /srv/office/office.yaml
   for model in "$new"/*.glb "$new"/*.png "$new"/*.jpg "$new"/*.webp "$new"/*.svg; do [ ! -e "$model" ] || install -m 644 "$model" /srv/office/; done
-  for setting in OFFICE_ROBOT_SOCKET=/srv/office/robot.sock OFFICE_AUTH=google OFFICE_STORE=file "OFFICE_URL=https://$1" "OFFICE_ADDR=$2" "OFFICE_TRUSTED_PROXIES=$3"; do
+  rm -rf /srv/office/site; cp -R "$new/site" /srv/office/site; chmod -R u=rwX,go=rX /srv/office/site
+  for setting in OFFICE_SITE=/srv/office/site OFFICE_ROBOT_SOCKET=/srv/office/robot.sock OFFICE_AUTH=google OFFICE_STORE=file "OFFICE_URL=https://$1" "OFFICE_ADDR=$2" "OFFICE_TRUSTED_PROXIES=$3"; do
     sed -i "/^${setting%%=*}=/d" /srv/office/.env; echo "$setting" >> /srv/office/.env
   done
   sed -i "/^OFFICE_GOOGLE_/d" /srv/office/.env; cat "$new/google.env" >> /srv/office/.env

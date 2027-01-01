@@ -1,0 +1,15 @@
+# The office's address goes through the cluster's own ingress controller, which also makes and renews the certificate.
+# The class "public" is shared: demo-office.mslink.net has to be in its list of hosts, for the namespace office.
+apiVersion: kevaso/v1
+kind: Ingress
+metadata:
+  name: office
+  namespace: office
+  annotations:
+    nginx/buffering: "false"
+    nginx/proxy-read-timeout: 30m
+spec:
+  hosts: [demo-office.mslink.net]
+  ingressClass: public
+  rules: [{ path: /, service: { name: web, port: http } }]
+  tls: {}

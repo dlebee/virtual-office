@@ -30,3 +30,5 @@ spec:
       type: HostPort
       hostPort: { worker: external }
       ports: [{ port: http }, { port: https }, { port: media-tcp }, { port: media-udp }]
+    - name: web # for the ingress, see ingress.yaml
+      ports: [{ port: http }]
