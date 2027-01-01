@@ -89,8 +89,16 @@ office has to reach the address in the list. Sound and pictures go straight to e
 UDP and TCP port. When a server is gone, its meetings go on at another one after about a second. On Kevaso,
 `deploy/livekit.sh OFFICE 2` starts two more as a silo set.
 
-**Google Meet.** Use `OFFICE_AUTH=google` with the desktop client. Enable the Google Meet REST API in the OAuth
-client's Cloud project and allow `https://www.googleapis.com/auth/meetings.space.created` on the consent screen.
+**Google Meet.** Use `OFFICE_AUTH=google` with the desktop client. Making meetings needs a client of your own at Google. It
+has no secret:
+
+1. In a project of your company at [Google Cloud](https://console.cloud.google.com), enable the Google Meet REST API.
+2. Under Audience choose **Internal**. Then only accounts of your Google Workspace can connect Meet, and Google shows them
+   no warning and needs no review. With External, and before Google reviewed it, people see a warning and only 100 can connect.
+3. Under Data access add `https://www.googleapis.com/auth/meetings.space.created`.
+4. Under Clients make one of the type **iOS** with the bundle ID `app.office.desktop`, and put its ID in `office.yaml`, as
+   `google.meet_client`.
+
 Signing in to the office never asks for this, so nobody is kept out by it. The app asks when somebody first chooses
 Google Meet at a spot. If they say no, or Google does, the calls of the office still work. The first person there who has
 allowed it creates one meeting for everyone. A guest arriving first waits for an authorized person. It opens in the
@@ -98,8 +106,7 @@ system browser by itself. Leave the call separately in Meet. Emptying the spot o
 providers clears the office link but does not end the Google call or revoke membership.
 
 **The permission is the person's.** They connect Google once, and end it with the small arrow next to the switch. It stays
-on their computer, sealed, so that only this office can use it and only for them. The app cannot use it alone: Google wants
-the client secret each time, and that is on the server. The server has the permission in memory while it runs, never on
+on their computer, sealed, so that only this office can use it and only for them. The server has the permission in memory while it runs, never on
 its disk. While the consent screen is in Testing, Google ends permissions after 7 days, and the app asks again.
 
 **Automatic invitations.** The server uses the organizer's grant

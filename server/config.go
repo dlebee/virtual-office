@@ -38,6 +38,8 @@ type Config struct {
 	// Who gets in with OFFICE_AUTH=google, and who of them may invite guests. Not for clients.
 	Google struct {
 		Allow []string `yaml:"allow"`
+		// The office's own client at Google for Google Meet, of the type iOS, so without a secret. Signing in does not need it.
+		MeetClient string `yaml:"meet_client"`
 	} `yaml:"google" json:"-"`
 	Admins []string `yaml:"admins" json:"-"`
 
@@ -222,6 +224,9 @@ func (c *Config) check() error {
 		spots("team "+team.ID, team.Spots)
 		center("team "+team.ID, team.Center)
 		teams[team.ID] = true
+	}
+	if c.Google.MeetClient != "" && !validGoogleClient.MatchString(c.Google.MeetClient) {
+		bad("google.meet_client: %q is not the ID of a client at Google, which ends in .apps.googleusercontent.com", c.Google.MeetClient)
 	}
 	for _, entry := range c.Google.Allow {
 		if !validDomain.MatchString(entry) && !validEmail.MatchString(entry) {

@@ -39,8 +39,7 @@ var spaceName = regexp.MustCompile(`^spaces/[a-zA-Z0-9_-]+$`)
 
 // serveMeet takes the permission of somebody who is signed in already. It has to be the same Google account.
 //
-// Google wants our secret whenever the permission is used, so the app cannot do that alone. But it is theirs: it stays on
-// their computer, sealed, so only this office can use it and only for them. We have it in memory while we run. The app
+// The permission is theirs: it stays on their computer, sealed, so only this office can use it and only for them. We have it in memory while we run. The app
 // brings it back after a restart, and "forget" ends it, at Google too.
 func (s *Server) serveMeet(google *googleAuth) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +100,7 @@ func (s *Server) serveMeet(google *googleAuth) http.HandlerFunc {
 			if token, err := source.Token(); err == nil && token.RefreshToken != "" {
 				permission := token.RefreshToken
 				if ask.Redirect == appLink {
-					permission = ofPublic + permission
+					permission = google.meet + " " + permission
 				}
 				ask.Grant = google.sealed(permission, who.Email)
 			}
@@ -119,9 +118,6 @@ func (s *Server) serveMeet(google *googleAuth) http.HandlerFunc {
 		respond(w, map[string]string{"grant": ask.Grant})
 	}
 }
-
-// ofPublic is before a permission that the client without a secret got: only that one can use it.
-const ofPublic = "public "
 
 var errGrantOver = errors.New("connect Google Meet again")
 
@@ -151,12 +147,16 @@ func (g *googleAuth) restore(grant, email string) (oauth2.TokenSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	permission, public := strings.CutPrefix(permission, ofPublic)
-	app := g.app(provider, public)
-	if app.ClientID == "" {
+	// Only the client that got it can use it. Its ID is in front; without one, it is the client with a secret.
+	id, token, ok := strings.Cut(permission, " ")
+	if !ok {
+		id, token = g.client, permission
+	}
+	if id == "" || id != g.client && id != g.meet {
 		return nil, errGrantOver
 	}
-	source := app.TokenSource(webContext(context.Background()), &oauth2.Token{RefreshToken: permission})
+	app := g.app(provider, id)
+	source := app.TokenSource(webContext(context.Background()), &oauth2.Token{RefreshToken: token})
 	if _, err := source.Token(); isOver(err) {
 		return nil, errGrantOver
 	} else if err != nil {
@@ -185,7 +185,7 @@ func (g *googleAuth) revoke(ctx context.Context, permission string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, at.Revoke, strings.NewReader(url.Values{"token": {strings.TrimPrefix(permission, ofPublic)}}.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, at.Revoke, strings.NewReader(url.Values{"token": {permission[strings.Index(permission, " ")+1:]}}.Encode()))
 	if err != nil {
 		return
 	}

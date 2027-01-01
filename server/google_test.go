@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"golang.org/x/oauth2"
 )
 
 // fakeGoogle signs what Google would. The app talks to it in desktop/google; here we only need its tokens.
@@ -58,7 +59,7 @@ func fakeGoogleWithScope(t *testing.T, scope string) *fakeGoogle {
 			respond(w, map[string]any{"access_token": "y", "token_type": "Bearer", "expires_in": 3600})
 			return
 		}
-		if !f.knows(r) || r.FormValue("code_verifier") != "verifier" || r.FormValue("redirect_uri") != map[bool]string{true: appLink, false: appRedirect}[r.FormValue("client_id") == publicClient] {
+		if !f.knows(r) || r.FormValue("code_verifier") != "verifier" || r.FormValue("redirect_uri") != map[bool]string{true: appLink, false: appRedirect}[r.FormValue("client_id") != "client"] {
 			http.Error(w, `{"error": "invalid_grant"}`, http.StatusBadRequest)
 			return
 		}
@@ -74,7 +75,7 @@ func fakeGoogleWithScope(t *testing.T, scope string) *fakeGoogle {
 // knows checks the client like Google: one has a secret, the other must not send any.
 func (f *fakeGoogle) knows(r *http.Request) bool {
 	_, secret := r.PostForm["client_secret"]
-	return r.FormValue("client_id") == publicClient && !secret || r.FormValue("client_id") == "client" && r.FormValue("client_secret") == "hush"
+	return (r.FormValue("client_id") == publicClient || r.FormValue("client_id") == meetClient) && !secret || r.FormValue("client_id") == "client" && r.FormValue("client_secret") == "hush"
 }
 
 func (f *fakeGoogle) token(key *rsa.PrivateKey, nonce string, is map[string]any) string {
@@ -232,6 +233,8 @@ func TestWhoIsOnTheList(t *testing.T) {
 	}
 }
 
+const meetClient = "1-office.apps.googleusercontent.com"
+
 func TestWithoutASecret(t *testing.T) {
 	google := newFakeGoogle(t)
 	o := openOffice(t, google, &memoryStore{}, []string{"acme.com"}, nil)
@@ -261,14 +264,30 @@ func TestWithoutASecret(t *testing.T) {
 		t.Fatalf("an old app got in without a client for it: %+v", in)
 	}
 
+	// Google Meet needs the client of the office: the one of the app cannot do it.
+	g.meet = meetClient
+	var access oauth2.TokenSource
+	if _, err := g.identify(t.Context(), login(publicClient), &access); err == nil || access != nil {
+		t.Fatal("the client of the app got a permission for Meet")
+	}
+	if who, err := g.identify(t.Context(), login(meetClient), &access); err != nil || who.Email != "alex@acme.com" || access == nil {
+		t.Fatal(who, err)
+	}
+	if o.post("/api/login", login(meetClient)).Status != 401 {
+		t.Fatal("signed in with the client for Meet")
+	}
+
 	// The permission for Meet remembers which client it is from.
-	if _, err := g.restore(g.sealed(ofPublic+"keep", "alex@acme.com"), "alex@acme.com"); err != nil {
+	if _, err := g.restore(g.sealed("2-before.apps.googleusercontent.com keep", "alex@acme.com"), "alex@acme.com"); err != errGrantOver {
+		t.Fatal("one from another client:", err)
+	}
+	if _, err := g.restore(g.sealed(meetClient+" keep", "alex@acme.com"), "alex@acme.com"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.restore(g.sealed("keep", "alex@acme.com"), "alex@acme.com"); err != errGrantOver {
 		t.Fatal("one from the client that is gone:", err)
 	}
-	g.revoke(t.Context(), ofPublic+"keep")
+	g.revoke(t.Context(), meetClient+" keep")
 	if !google.revoked.Load() {
 		t.Fatal("Google was not told")
 	}

@@ -35,7 +35,8 @@ import (
 type googleAuth struct {
 	key, salt string // the salt says which key it is
 	issuer    string
-	public    string      // the client at Google that has no secret; empty turns it off
+	public    string      // the client at Google that has no secret, for signing in
+	meet      string      // the one of this office for Google Meet, without a secret too; can be empty
 	client    string      // another one, of the type "Desktop app", for apps before 0.1.0; can be empty
 	secret    string      // of that one
 	seal      cipher.AEAD // for the permissions that people keep for us; see serveMeet
@@ -58,6 +59,8 @@ const (
 // sends people back to the app, with a link that starts with the ID of the app. See desktop/google.
 const publicClient = "469043082480-32f5vgcl8mmk936jfu8g9cmcvt7d9je8.apps.googleusercontent.com"
 const appLink = "app.office.desktop:/google"
+
+var validGoogleClient = regexp.MustCompile(`^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$`)
 
 var googleIssuer = "https://accounts.google.com" // only a build with the tag fakegoogle can change it
 
@@ -225,7 +228,14 @@ func (g *googleAuth) identify(ctx context.Context, login Login, access *oauth2.T
 	if err != nil {
 		return failed(err)
 	}
-	app := g.app(provider, login.Redirect == appLink)
+	id := g.client
+	if login.Redirect == appLink {
+		id = g.public
+		if access != nil {
+			id = g.meet
+		}
+	}
+	app := g.app(provider, id)
 	if app.ClientID == "" {
 		return who, errOldApp
 	}
@@ -281,12 +291,12 @@ func (g *googleAuth) identify(ctx context.Context, login Login, access *oauth2.T
 	return who, nil
 }
 
-// app is the client at Google: the public one, or the one with a secret.
-func (g *googleAuth) app(provider *oidc.Provider, public bool) oauth2.Config {
+// app is a client at Google. Only one of them has a secret.
+func (g *googleAuth) app(provider *oidc.Provider, id string) oauth2.Config {
 	at := provider.Endpoint()
 	at.AuthStyle = oauth2.AuthStyleInParams
-	if public {
-		return oauth2.Config{ClientID: g.public, Endpoint: at}
+	if id != g.client {
+		return oauth2.Config{ClientID: id, Endpoint: at}
 	}
 	return oauth2.Config{ClientID: g.client, ClientSecret: g.secret, Endpoint: at}
 }
@@ -294,8 +304,16 @@ func (g *googleAuth) app(provider *oidc.Provider, public bool) oauth2.Config {
 func (g *googleAuth) Check(Login) error { return nil } // Identify did
 
 func googleFromEnv(config *Config) (*googleAuth, error) {
-	return newGoogleAuth(googleIssuer, os.Getenv("OFFICE_URL"), os.Getenv("OFFICE_TOKEN_KEY"),
+	g, err := newGoogleAuth(googleIssuer, os.Getenv("OFFICE_URL"), os.Getenv("OFFICE_TOKEN_KEY"),
 		os.Getenv("OFFICE_GOOGLE_CLIENT_ID"), os.Getenv("OFFICE_GOOGLE_CLIENT_SECRET"), config.Google.Allow)
+	if err != nil {
+		return nil, err
+	}
+	g.meet = config.Google.MeetClient
+	if slices.Contains(config.Providers, "meet") && g.meet == "" && g.client == "" {
+		return nil, errors.New("call_providers has meet, which needs a client of your own at Google: put its ID in google.meet_client. See the README")
+	}
+	return g, nil
 }
 
 var (
