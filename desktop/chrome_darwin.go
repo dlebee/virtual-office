@@ -2,8 +2,7 @@ package main
 
 import "os/exec"
 
-// chromeWindow shows a page in a window of its own, without tabs, in the Chrome that the person uses. So they are signed in
-// there already. Chrome that runs already gets it from the new one.
+// chromeWindow shows a page in the Chrome that the person uses, as any other page there. So they are signed in already.
 func chromeWindow(address string) error {
-	return exec.Command("open", "-n", "-b", "com.google.Chrome", "--args", "--app="+address).Run()
+	return exec.Command("open", "-b", "com.google.Chrome", address).Run()
 }
